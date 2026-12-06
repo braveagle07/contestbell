@@ -29,7 +29,7 @@ interface ContestCardProps {
 }
 
 // ─── Desktop timetable row ─────────────────────────────────────────────────────
-function TimetableRow({
+export function TimetableRow({
   contest,
   tz,
   notifScheduled,
@@ -105,7 +105,7 @@ function TimetableRow({
       <div className="row-countdown" role="cell">
         {isLive ? (
           <span className="flex items-center gap-2">
-            <span className="live-dot" aria-label="Live" />
+            <span className="live-dot" aria-hidden="true" />
             <CountdownDisplay targetMs={endMs} className="text-[var(--live-text)] text-sm" urgent={false} />
             <span className="text-[10px] text-[var(--live-text)]">left</span>
           </span>
@@ -195,7 +195,7 @@ function TimetableRow({
 }
 
 // ─── Mobile card ───────────────────────────────────────────────────────────────
-function MobileCard({
+export function MobileCard({
   contest,
   tz,
   notifScheduled,
@@ -231,12 +231,12 @@ function MobileCard({
         {isEstimated && <span className="badge-estimated">EST.</span>}
         {isLive && (
           <span className="flex items-center gap-1.5 ml-auto">
-            <span className="live-dot" aria-label="Live now" />
+            <span className="live-dot" aria-hidden="true" />
             <span className="text-[var(--live-text)] text-xs font-mono font-semibold">LIVE</span>
           </span>
         )}
         {soon && !isLive && (
-          <span className="ml-auto text-[var(--amber)] text-[11px] font-mono font-semibold">SOON</span>
+          <span className="ml-auto text-[var(--text-amber)] text-[11px] font-mono font-semibold">SOON</span>
         )}
       </div>
 

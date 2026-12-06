@@ -83,7 +83,7 @@ export default function CountdownDisplay({
   return (
     <span
       className={`font-mono tabular-nums ${
-        isUrgent ? "text-[var(--amber)]" : "text-[var(--text-secondary)]"
+        isUrgent ? "text-[var(--text-amber)]" : "text-[var(--text-secondary)]"
       } ${className}`}
       aria-label={`Countdown: ${cd.text}`}
     >

@@ -1,9 +1,13 @@
 /**
- * Verifies every confirmed contest URL resolves without 404/5xx/network failures.
- * Run manually via: npm run check:links
+ * Verifies every confirmed contest URL matches its platform pattern and resolves cleanly.
+ * - 2xx/3xx: pass
+ * - 403/429/503 (WAF/bot protection): reported separately as "unverified (blocked)", never counted as passed
+ * - 404/410/other 4xx/5xx/network errors/pattern mismatch: fail
+ * Supports CONTESTBELL_URL for remote production checks.
  */
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { ApiResponse, Contest } from "../app/types";
 import { getContestsSnapshot } from "../lib/contest-service";
 
 function loadEnvLocal(): void {
@@ -20,7 +24,29 @@ function loadEnvLocal(): void {
   }
 }
 
-async function checkUrl(url: string): Promise<{ ok: boolean; status: number | string; note?: string }> {
+function matchesPlatformPattern(c: Contest): string | null {
+  if (c.platform === "Codeforces") {
+    if (!/^https:\/\/codeforces\.com\/contest\/\d+\/?$/.test(c.url)) {
+      return `Expected codeforces.com/contest/{id}, got ${c.url}`;
+    }
+  } else if (c.platform === "CodeChef") {
+    if (!/^https:\/\/www\.codechef\.com\/(?!contests\/?$)[A-Za-z0-9_-]+\/?$/.test(c.url)) {
+      return `Expected www.codechef.com/{CODE}, got ${c.url}`;
+    }
+  } else if (c.platform === "LeetCode") {
+    if (!/^https:\/\/leetcode\.com\/contest\/(weekly|biweekly)-contest-\d+\/?$/.test(c.url)) {
+      return `Expected leetcode.com/contest/(weekly|biweekly)-contest-{n}, got ${c.url}`;
+    }
+  }
+  return null;
+}
+
+type LinkResult =
+  | { state: "passed"; status: number }
+  | { state: "blocked"; status: number }
+  | { state: "failed"; status: number | string; reason?: string };
+
+async function checkUrl(url: string): Promise<LinkResult> {
   try {
     let res = await fetch(url, {
       method: "HEAD",
@@ -37,41 +63,69 @@ async function checkUrl(url: string): Promise<{ ok: boolean; status: number | st
     }
 
     if (res.status >= 200 && res.status < 400) {
-      return { ok: true, status: res.status };
+      return { state: "passed", status: res.status };
     }
-    if (res.status === 403) {
-      // Anti-bot / WAF challenges on public contest pages are not 404s
-      return { ok: true, status: 403, note: "blocked by WAF (not 404)" };
+    if (res.status === 403 || res.status === 429 || res.status === 503) {
+      return { state: "blocked", status: res.status };
     }
-    return { ok: false, status: res.status };
+    return { state: "failed", status: res.status };
   } catch (err) {
     return {
-      ok: false,
+      state: "failed",
       status: err instanceof Error ? err.message : "network error",
     };
   }
 }
 
-async function main(): Promise<void> {
+async function loadConfirmedContests(): Promise<Contest[]> {
+  const baseUrl = process.env.CONTESTBELL_URL?.trim();
+  if (baseUrl) {
+    const target = `${baseUrl.replace(/\/$/, "")}/api/contests`;
+    const res = await fetch(target, { signal: AbortSignal.timeout(20_000) });
+    if (!res.ok) throw new Error(`HTTP ${res.status} from ${target}`);
+    const payload = (await res.json()) as ApiResponse;
+    return payload.contests.filter((c) => c.confidence === "confirmed");
+  }
+
   loadEnvLocal();
   const snapshot = await getContestsSnapshot(true);
-  const confirmed = snapshot.contests.filter((c) => c.confidence === "confirmed");
+  return snapshot.contests.filter((c) => c.confidence === "confirmed");
+}
 
+async function main(): Promise<void> {
+  const confirmed = await loadConfirmedContests();
   console.log(`Checking ${confirmed.length} confirmed contest URLs...\n`);
 
-  const failures: { id: string; platform: string; url: string; status: number | string }[] = [];
+  let passed = 0;
+  const blocked: { platform: string; url: string; status: number }[] = [];
+  const failures: { platform: string; url: string; detail: string }[] = [];
 
   for (const c of confirmed) {
+    const patternErr = matchesPlatformPattern(c);
+    if (patternErr) {
+      console.log(`[FAIL] pattern  ${c.platform.padEnd(13)} ${c.url} (${patternErr})`);
+      failures.push({ platform: c.platform, url: c.url, detail: patternErr });
+      continue;
+    }
+
     const result = await checkUrl(c.url);
-    const label = result.ok ? (result.note ? "WARN" : "OK  ") : "FAIL";
-    const extra = result.note ? ` (${result.note})` : "";
-    console.log(`[${label}] ${result.status}  ${c.platform.padEnd(13)} ${c.url}${extra}`);
-    if (!result.ok) {
-      failures.push({ id: c.id, platform: c.platform, url: c.url, status: result.status });
+    if (result.state === "passed") {
+      passed++;
+      console.log(`[PASS] ${String(result.status).padEnd(8)} ${c.platform.padEnd(13)} ${c.url}`);
+    } else if (result.state === "blocked") {
+      blocked.push({ platform: c.platform, url: c.url, status: result.status });
+      console.log(
+        `[UNVERIFIED] ${result.status}  ${c.platform.padEnd(13)} ${c.url} — unverified (blocked)`
+      );
+    } else {
+      failures.push({ platform: c.platform, url: c.url, detail: String(result.status) });
+      console.log(`[FAIL] ${String(result.status).padEnd(8)} ${c.platform.padEnd(13)} ${c.url}`);
     }
   }
 
-  console.log(`\nChecked ${confirmed.length} confirmed URLs: ${failures.length} failure(s).`);
+  console.log(
+    `\nSummary: ${passed} passed, ${blocked.length} unverified (blocked), ${failures.length} failed (total ${confirmed.length}).`
+  );
   if (failures.length > 0) {
     process.exit(1);
   }

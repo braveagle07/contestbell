@@ -2,7 +2,7 @@
 
 import { useEffect, useRef } from "react";
 import { Contest, ContestSection } from "@/app/types";
-import ContestCard from "./ContestCard";
+import { TimetableRow, MobileCard } from "./ContestCard";
 
 const SECTION_META: Record<
   ContestSection,
@@ -126,7 +126,7 @@ export default function ContestSectionComponent({
           >
             {contests.map((c) => (
               <div key={c.id} className="reveal" role="rowgroup">
-                <ContestCard
+                <TimetableRow
                   contest={c}
                   tz={tz}
                   notifScheduled={notifScheduled}
@@ -145,7 +145,7 @@ export default function ContestSectionComponent({
           <div className="mobile-view space-y-3 pt-3">
             {contests.map((c) => (
               <div key={c.id} className="reveal">
-                <ContestCard
+                <MobileCard
                   contest={c}
                   tz={tz}
                   notifScheduled={notifScheduled}

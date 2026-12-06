@@ -1,0 +1,29 @@
+name: Production Data & Link Watch
+
+on:
+  schedule:
+    - cron: "0 */6 * * *"
+  workflow_dispatch:
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+
+      - run: npm ci
+
+      - name: Check live production data
+        env:
+          CONTESTBELL_URL: ${{ vars.PRODUCTION_URL }}
+        run: npm run check:data
+
+      - name: Check live production contest links
+        env:
+          CONTESTBELL_URL: ${{ vars.PRODUCTION_URL }}
+        run: npm run check:links

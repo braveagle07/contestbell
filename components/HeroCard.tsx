@@ -213,7 +213,7 @@ export default function HeroCard({ contest, reason, tz, onContestMode }: HeroCar
           <button
             className="btn-magnetic"
             onClick={() => onContestMode(contest)}
-            aria-label={`Contest mode for ${contest.name}`}
+            aria-label={`Focus Mode — ${contest.name}`}
           >
             <Maximize2 size={13} aria-hidden="true" />
             Focus Mode
@@ -224,7 +224,7 @@ export default function HeroCard({ contest, reason, tz, onContestMode }: HeroCar
             target="_blank"
             rel="noopener noreferrer"
             className="btn-ghost"
-            aria-label={`Open ${contest.name} on ${contest.platform}`}
+            aria-label={`Open Contest — ${contest.name} on ${contest.platform}`}
             style={{ display: "inline-flex", alignItems: "center", gap: 6 }}
           >
             <ExternalLink size={13} aria-hidden="true" />

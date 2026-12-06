@@ -3,7 +3,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import useSWR from "swr";
-import { useState, useEffect, useCallback, useRef } from "react";
+import { useState, useEffect, useCallback, useRef, useMemo, useSyncExternalStore } from "react";
 import { Contest, ApiResponse, ContestSection } from "@/app/types";
 import {
   categorizeContest,
@@ -23,7 +23,7 @@ import {
 } from "@/lib/utils";
 import { calibrateServerClock, useNow } from "@/lib/now";
 import { rankHeroContests } from "@/lib/priority";
-import { localPrefs } from "@/lib/prefs";
+import { localPrefs, PREFS_CHANGE_EVENT } from "@/lib/prefs";
 import PlatformFilters from "@/components/PlatformFilters";
 import ContestSectionComponent from "@/components/ContestSection";
 import StatusBar from "@/components/StatusBar";
@@ -49,6 +49,26 @@ const SECTIONS: ContestSection[] = [
 const STORAGE_THEME = "cb-theme";
 const STORAGE_SOUND = "cb-sound";
 
+const UI_PREFS_EVENT = "cb-ui-prefs-change";
+
+function notifyUiPrefs(): void {
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new Event(UI_PREFS_EVENT));
+  }
+}
+
+function subscribeClientPrefs(listener: () => void): () => void {
+  if (typeof window === "undefined") return () => {};
+  window.addEventListener(PREFS_CHANGE_EVENT, listener);
+  window.addEventListener(UI_PREFS_EVENT, listener);
+  window.addEventListener("storage", listener);
+  return () => {
+    window.removeEventListener(PREFS_CHANGE_EVENT, listener);
+    window.removeEventListener(UI_PREFS_EVENT, listener);
+    window.removeEventListener("storage", listener);
+  };
+}
+
 // ─── Theme helpers ─────────────────────────────────────────────────────────────
 function applyTheme(theme: "dark" | "light", x?: number, y?: number) {
   const next = document.documentElement;
@@ -68,6 +88,7 @@ function applyTheme(theme: "dark" | "light", x?: number, y?: number) {
   }
   try {
     localStorage.setItem(STORAGE_THEME, theme);
+    notifyUiPrefs();
   } catch {}
 }
 
@@ -134,41 +155,80 @@ export default function HomePage() {
     refreshInterval: 60_000,
     revalidateOnFocus: true,
     revalidateOnReconnect: true,
-    dedupingInterval: 15_000,
+    dedupingInterval: 2_000,
+    focusThrottleInterval: 2_000,
   });
 
-  const [selectedPlatforms, setSelectedPlatforms] = useState<string[]>(() =>
-    typeof window !== "undefined" ? localPrefs.getSelectedPlatforms() : []
+  const platformsJson = useSyncExternalStore(
+    subscribeClientPrefs,
+    () => JSON.stringify(localPrefs.getSelectedPlatforms()),
+    () => "[]"
   );
-  const [timezone, setTimezone] = useState<string>(() => {
-    if (typeof window === "undefined") return "Asia/Kolkata";
-    const stored = localPrefs.getTimezone();
-    return stored ? normalizeTimezone(stored) : detectTimezone();
-  });
-  const [notifScheduled, setNotifScheduled] = useState<Set<string>>(() =>
-    typeof window !== "undefined" ? new Set(localPrefs.getReminders()) : new Set()
+  const selectedPlatforms = useMemo(
+    () => JSON.parse(platformsJson) as string[],
+    [platformsJson]
   );
-  const [theme, setTheme] = useState<"dark" | "light">(() => getInitialTheme());
+  const setSelectedPlatforms = useCallback((platforms: string[]) => {
+    localPrefs.setSelectedPlatforms(platforms);
+  }, []);
+
+  const timezone = useSyncExternalStore(
+    subscribeClientPrefs,
+    () => {
+      const stored = localPrefs.getTimezone();
+      return stored ? normalizeTimezone(stored) : detectTimezone();
+    },
+    () => "Asia/Kolkata"
+  );
+  const setTimezone = useCallback((tz: string) => {
+    localPrefs.setTimezone(normalizeTimezone(tz));
+  }, []);
+
+  const remindersJson = useSyncExternalStore(
+    subscribeClientPrefs,
+    () => JSON.stringify(localPrefs.getReminders()),
+    () => "[]"
+  );
+  const notifScheduled = useMemo(
+    () => new Set(JSON.parse(remindersJson) as string[]),
+    [remindersJson]
+  );
+
+  const theme = useSyncExternalStore<"dark" | "light">(
+    subscribeClientPrefs,
+    () => getInitialTheme(),
+    () => "dark"
+  );
+
   const [cmdOpen, setCmdOpen] = useState(false);
   const [bellRinging, setBellRinging] = useState(false);
-  const [soundOn, setSoundOn] = useState<boolean>(() => {
-    if (typeof window === "undefined") return false;
-    try {
-      return localStorage.getItem(STORAGE_SOUND) === "true";
-    } catch {
-      return false;
-    }
-  });
+  const soundRaw = useSyncExternalStore(
+    subscribeClientPrefs,
+    () => {
+      try {
+        return localStorage.getItem(STORAGE_SOUND) === "true" ? "true" : "false";
+      } catch {
+        return "false";
+      }
+    },
+    () => "false"
+  );
+  const soundOn = soundRaw === "true";
+
   const [contestModeContest, setContestModeContest] = useState<Contest | null>(null);
-  const [goingSet, setGoingSet] = useState<Set<string>>(() =>
-    typeof window !== "undefined" ? new Set(loadAttendance().going) : new Set()
+  const attendanceJson = useSyncExternalStore(
+    subscribeClientPrefs,
+    () => JSON.stringify(loadAttendance()),
+    () => '{"going":[],"attended":[]}'
   );
-  const [attendedSet, setAttendedSet] = useState<Set<string>>(() =>
-    typeof window !== "undefined" ? new Set(loadAttendance().attended) : new Set()
+  const attendance = useMemo(
+    () => JSON.parse(attendanceJson) as { going: string[]; attended: string[] },
+    [attendanceJson]
   );
-  const [streak, setStreak] = useState<number>(() =>
-    typeof window !== "undefined" ? loadAttendance().attended.length : 0
-  );
+  const goingSet = useMemo(() => new Set(attendance.going), [attendance.going]);
+  const attendedSet = useMemo(() => new Set(attendance.attended), [attendance.attended]);
+  const streak = attendance.attended.length;
+
   const [toasts, setToasts] = useState<Toast[]>([]);
   const [scrollProgress, setScrollProgress] = useState(0);
 
@@ -183,26 +243,6 @@ export default function HomePage() {
     setToasts((prev) => [...prev, { id, message, type }]);
     setTimeout(() => setToasts((prev) => prev.filter((t) => t.id !== id)), 6000);
   }, []);
-
-  // Persist platform filter
-  useEffect(() => {
-    if (!mounted) return;
-    localPrefs.setSelectedPlatforms(selectedPlatforms);
-  }, [selectedPlatforms, mounted]);
-
-  // Persist timezone
-  useEffect(() => {
-    if (!mounted) return;
-    localPrefs.setTimezone(timezone);
-  }, [timezone, mounted]);
-
-  // Persist sound
-  useEffect(() => {
-    if (!mounted) return;
-    try {
-      localStorage.setItem(STORAGE_SOUND, String(soundOn));
-    } catch {}
-  }, [soundOn, mounted]);
 
   // ─── Scroll progress bar ─────────────────────────────────────────────────────
   useEffect(() => {
@@ -349,7 +389,6 @@ export default function HomePage() {
   const toggleTheme = useCallback(
     (e: React.MouseEvent<HTMLButtonElement>) => {
       const next = theme === "dark" ? "light" : "dark";
-      setTheme(next);
       applyTheme(next, e.clientX, e.clientY);
     },
     [theme]
@@ -396,8 +435,7 @@ export default function HomePage() {
     );
 
     if (scheduled) {
-      const updated = localPrefs.addReminder(contest.id);
-      setNotifScheduled(new Set(updated));
+      localPrefs.addReminder(contest.id);
     } else {
       alert("Contest starts in less than 15 minutes — check it now!");
     }
@@ -405,16 +443,15 @@ export default function HomePage() {
 
   // ─── Attendance handlers ──────────────────────────────────────────────────────
   const handleToggleGoing = useCallback((contest: Contest) => {
-    const rec = toggleGoing(contest.id);
-    setGoingSet(new Set(rec.going));
+    toggleGoing(contest.id);
+    notifyUiPrefs();
   }, []);
 
   const handleMarkAttended = useCallback(
     (contest: Contest) => {
       if (attendedSet.has(contest.id)) return;
-      const rec = markAttended(contest.id);
-      setAttendedSet(new Set(rec.attended));
-      setStreak(rec.attended.length);
+      markAttended(contest.id);
+      notifyUiPrefs();
       fireConfetti(0.5, 0.5);
       addToast("🎯 Nice one! Contest attended. Streak updated!", "info");
     },
@@ -501,7 +538,7 @@ export default function HomePage() {
       {/* ─── Header ───────────────────────────────────────────────────────────── */}
       <header className="site-header" role="banner">
         <div
-          className="container flex items-center gap-4 safe-x"
+          className="container flex items-center gap-2 sm:gap-4 safe-x"
           style={{ height: 56 }}
         >
           {/* Logo — swings on hover, rings when live */}
@@ -558,7 +595,7 @@ export default function HomePage() {
           <div style={{ flex: 1 }} />
 
           {/* Controls */}
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5 sm:gap-2">
             {/* Share streak card */}
             {streak > 0 && mounted && (
               <div className="hidden sm:block">
@@ -570,7 +607,7 @@ export default function HomePage() {
             <button
               className="btn-ghost hidden sm:inline-flex"
               onClick={() => setCmdOpen(true)}
-              aria-label="Open command palette (Ctrl+K)"
+              aria-label="Ctrl K — Open command palette"
               title="Ctrl K"
               style={{ fontFamily: "var(--font-mono)", fontSize: "0.75rem" }}
             >
@@ -588,7 +625,12 @@ export default function HomePage() {
             {/* Sound toggle */}
             <button
               className="btn-icon"
-              onClick={() => setSoundOn((v) => !v)}
+              onClick={() => {
+                try {
+                  localStorage.setItem(STORAGE_SOUND, String(!soundOn));
+                  notifyUiPrefs();
+                } catch {}
+              }}
               aria-label={soundOn ? "Mute sound" : "Enable bell sound"}
               title={soundOn ? "Sound on" : "Sound off"}
             >
@@ -800,7 +842,7 @@ export default function HomePage() {
             style={{ color: "var(--text-muted)", fontFamily: "var(--font-mono)" }}
           >
             All times shown in{" "}
-            <span style={{ color: "var(--amber)" }}>{zoneLabel}</span> · Refreshes every 60s
+            <span style={{ color: "var(--text-amber)" }}>{zoneLabel}</span> · Refreshes every 60s
           </p>
           <Link
             href="/about"
@@ -818,6 +860,7 @@ export default function HomePage() {
 
       {/* ─── Toast notifications ───────────────────────────────────────────────── */}
       <div
+        role="region"
         aria-live="polite"
         aria-label="Notifications"
         style={{

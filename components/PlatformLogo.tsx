@@ -43,6 +43,7 @@ export default function PlatformLogo({ platform, size = 22, className = "" }: Pl
           height={size - 4}
           className="platform-logo"
           style={{ width: size - 4, height: size - 4, objectFit: "contain" }}
+          loading="eager"
           unoptimized
         />
       </span>

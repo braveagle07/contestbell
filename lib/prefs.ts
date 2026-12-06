@@ -28,6 +28,14 @@ const KEYS = {
   timezone: "cb-tz-2",
 } as const;
 
+export const PREFS_CHANGE_EVENT = "cb-prefs-change";
+
+function notifyPrefsChange(): void {
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new Event(PREFS_CHANGE_EVENT));
+  }
+}
+
 function readJson<T>(key: string, fallback: T): T {
   if (typeof window === "undefined") return fallback;
   try {
@@ -43,6 +51,7 @@ function writeJson<T>(key: string, value: T): void {
   if (typeof window === "undefined") return;
   try {
     window.localStorage.setItem(key, JSON.stringify(value));
+    notifyPrefsChange();
   } catch {
     // Ignore storage quota / privacy mode errors
   }
@@ -100,6 +109,7 @@ export const localPrefs: PrefsAdapter = {
     if (typeof window === "undefined") return;
     try {
       window.localStorage.setItem(KEYS.timezone, tz);
+      notifyPrefsChange();
     } catch {
       // Ignore storage errors
     }
