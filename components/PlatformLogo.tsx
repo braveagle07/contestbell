@@ -11,38 +11,53 @@ interface PlatformLogoProps {
 
 /**
  * Fixed-size neutral tile for all platform logos.
- * Dark and light logos both read in both themes (object-contain, white tile bg).
+ * 28px in rows/chips/marquee, 36px in the hero card; 4px padding, hairline border,
+ * object-fit: contain, readable on both dark and light themes.
  */
-export default function PlatformLogo({ platform, size = 22, className = "" }: PlatformLogoProps) {
+export default function PlatformLogo({
+  platform,
+  size = 28,
+  className = "",
+}: PlatformLogoProps) {
   const src = getPlatformLogo(platform);
   const mono = getPlatformMonogram(platform);
   const bg = getPlatformMonoBg(platform);
+  const padding = 4;
+  const innerSize = Math.max(12, size - padding * 2);
 
   if (src) {
     return (
       <span
         className={`platform-logo-tile ${className}`}
+        data-platform={platform}
         style={{
           display: "inline-flex",
           alignItems: "center",
           justifyContent: "center",
           width: size,
           height: size,
-          borderRadius: 4,
+          padding,
+          borderRadius: 6,
           overflow: "hidden",
           flexShrink: 0,
-          background: "rgba(255,255,255,0.92)",
-          border: "1px solid rgba(0,0,0,0.07)",
+          background: "#ffffff",
+          border: "1px solid var(--border-hover)",
         }}
         aria-label={`${platform} logo`}
+        role="img"
       >
         <Image
           src={src}
           alt={`${platform} logo`}
-          width={size - 4}
-          height={size - 4}
+          width={innerSize}
+          height={innerSize}
           className="platform-logo"
-          style={{ width: size - 4, height: size - 4, objectFit: "contain" }}
+          style={{
+            width: "100%",
+            height: "100%",
+            objectFit: "contain",
+            display: "block",
+          }}
           loading="eager"
           unoptimized
         />
@@ -50,15 +65,17 @@ export default function PlatformLogo({ platform, size = 22, className = "" }: Pl
     );
   }
 
-  // Monogram fallback
+  // Monogram fallback only if a file is truly missing
   return (
     <span
       className={`monogram ${className}`}
+      data-platform={platform}
       style={{
         width: size,
         height: size,
         background: bg,
-        fontSize: size * 0.42,
+        fontSize: Math.round(size * 0.38),
+        borderRadius: 6,
       }}
       aria-label={`${platform} logo`}
       role="img"

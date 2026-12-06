@@ -3,6 +3,7 @@ import AxeBuilder from "@axe-core/playwright";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { ApiResponse, Contest } from "../app/types";
+import { PLATFORMS } from "../lib/platforms";
 
 const SCREENS_DIR = path.join(process.cwd(), "test-results", "screens");
 fs.mkdirSync(SCREENS_DIR, { recursive: true });
@@ -185,6 +186,55 @@ async function assertCleanPage(page: Page, diag: Diagnostics): Promise<void> {
     }
   }
 
+  // Platform logo mapping + sizing assertions
+  const logoMetrics = await page.evaluate(() => {
+    const tiles = Array.from(document.querySelectorAll<HTMLElement>(".platform-logo-tile"));
+    const visibleHeaderMarks = Array.from(document.querySelectorAll<HTMLImageElement>("header .bell-logo img"))
+      .filter((img) => getComputedStyle(img).display !== "none");
+    const visibleFooterMarks = Array.from(document.querySelectorAll<HTMLImageElement>("footer img"))
+      .filter((img) => getComputedStyle(img).display !== "none");
+
+    return {
+      tiles: tiles
+        .filter((el) => el.offsetWidth > 0 && el.offsetHeight > 0)
+        .map((el) => {
+          const img = el.querySelector<HTMLImageElement>("img");
+          return {
+            platform: el.dataset.platform ?? "",
+            inHero: Boolean(el.closest(".hero-card")),
+            width: el.offsetWidth,
+            height: el.offsetHeight,
+            src: img?.getAttribute("src") ?? null,
+            complete: img?.complete ?? false,
+            naturalWidth: img?.naturalWidth ?? 0,
+          };
+        }),
+      headerMarkHeights: visibleHeaderMarks.map((img) => img.offsetHeight),
+      footerMarkHeights: visibleFooterMarks.map((img) => img.offsetHeight),
+    };
+  });
+
+  expect(logoMetrics.headerMarkHeights.length).toBe(1);
+  expect(logoMetrics.headerMarkHeights[0]).toBeGreaterThanOrEqual(36);
+  expect(logoMetrics.headerMarkHeights[0]).toBeLessThanOrEqual(40);
+  expect(logoMetrics.footerMarkHeights.length).toBe(1);
+  expect(logoMetrics.footerMarkHeights[0]).toBeGreaterThanOrEqual(26);
+  expect(logoMetrics.footerMarkHeights[0]).toBeLessThanOrEqual(30);
+
+  for (const tile of logoMetrics.tiles) {
+    const expectedSrc = PLATFORMS[tile.platform]?.logo;
+    expect(expectedSrc, `Platform ${tile.platform} has mapped logo`).toBeTruthy();
+    expect(tile.src, `Tile ${tile.platform} matches registry src`).toBe(expectedSrc);
+    expect(tile.complete).toBe(true);
+    expect(tile.naturalWidth).toBeGreaterThan(0);
+    if (tile.inHero) {
+      expect(tile.width).toBe(36);
+      expect(tile.height).toBe(36);
+    } else {
+      expect(tile.width).toBe(28);
+      expect(tile.height).toBe(28);
+    }
+  }
   // No horizontal overflow
   const overflow = await page.evaluate(
     () => document.documentElement.scrollWidth - window.innerWidth
@@ -259,6 +309,16 @@ test.describe("ContestBell production E2E", () => {
           `Axe serious/critical violations: ${JSON.stringify(seriousOrCritical, null, 2)}`
         ).toEqual([]);
 
+        // Scroll sections into view so IntersectionObserver reveals rows before fullPage screenshot
+        await page.evaluate(async () => {
+          const step = Math.max(300, window.innerHeight * 0.7);
+          for (let y = 0; y <= document.body.scrollHeight; y += step) {
+            window.scrollTo(0, y);
+            await new Promise((r) => setTimeout(r, 40));
+          }
+          window.scrollTo(0, 0);
+        });
+        await page.clock.runFor(600);
         await page.screenshot({
           path: path.join(SCREENS_DIR, `${theme}-${vp.width}x${vp.height}.png`),
           fullPage: true,
@@ -519,5 +579,58 @@ test.describe("ContestBell production E2E", () => {
       await assertCleanPage(page, diag);
       await context.close();
     }
+  });
+
+  test("chips & marquee show only platforms with upcoming contests, and all 8 platform logos load cleanly", async ({
+    browser,
+  }) => {
+    const context = await browser.newContext({
+      viewport: { width: 1440, height: 900 },
+      timezoneId: "Asia/Kolkata",
+    });
+    const page = await context.newPage();
+    await page.clock.install({ time: BASE_NOW });
+
+    // 1) Default fixtures only have Codeforces, AtCoder, CodeChef, LeetCode
+    let fixtures = buildDefaultFixtures();
+    await mockApi(page, () => ({
+      contests: fixtures,
+      serverTime: BASE_NOW,
+      cachedAt: new Date(BASE_NOW).toISOString(),
+      status: { primary: "ok", supplemental: "ok" },
+    }));
+
+    const diag = attachDiagnostics(page);
+    await page.goto("/");
+
+    const filterGroup = page.getByRole("group", { name: "Filter contests by platform" });
+    await expect(filterGroup).toContainText("Codeforces");
+    await expect(filterGroup).toContainText("CodeChef");
+    await expect(filterGroup).toContainText("LeetCode");
+    await expect(filterGroup).toContainText("AtCoder");
+    await expect(filterGroup).not.toContainText("HackerRank");
+    await expect(filterGroup).not.toContainText("TopCoder");
+
+    const marquee = page.getByRole("region", { name: "Supported platforms" });
+    await expect(marquee).toContainText("Codeforces");
+    await expect(marquee).not.toContainText("HackerEarth");
+
+    // 2) With all 8 platforms active, all 8 render real <img> logos (no monograms)
+    fixtures = [
+      ...buildDefaultFixtures(),
+      makeContest({ id: "HackerRank:hr1", platform: "HackerRank", name: "HR Sprint", startMs: BASE_NOW + 5 * HOUR }),
+      makeContest({ id: "HackerEarth:he1", platform: "HackerEarth", name: "HE Circuits", startMs: BASE_NOW + 6 * HOUR }),
+      makeContest({ id: "TopCoder:tc1", platform: "TopCoder", name: "SRM 900", startMs: BASE_NOW + 7 * HOUR }),
+      makeContest({ id: "GeeksforGeeks:gfg1", platform: "GeeksforGeeks", name: "GFG Weekly", startMs: BASE_NOW + 9 * HOUR }),
+    ];
+    await page.reload();
+    await expect(filterGroup).toContainText("HackerRank");
+    await expect(filterGroup).toContainText("HackerEarth");
+    await expect(filterGroup).toContainText("TopCoder");
+    await expect(filterGroup).toContainText("GeeksforGeeks");
+    await expect(page.locator(".monogram")).toHaveCount(0);
+
+    await assertCleanPage(page, diag);
+    await context.close();
   });
 });

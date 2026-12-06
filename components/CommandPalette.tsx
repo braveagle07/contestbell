@@ -10,6 +10,7 @@ interface CommandPaletteProps {
   onClose: () => void;
   selectedPlatforms: string[];
   onSelectPlatform: (platforms: string[]) => void;
+  platforms?: string[];
 }
 
 const COMMANDS = [
@@ -24,6 +25,7 @@ export default function CommandPalette({
   onClose,
   selectedPlatforms,
   onSelectPlatform,
+  platforms = ALL_PLATFORMS,
 }: CommandPaletteProps) {
   const [query, setQuery] = useState("");
   const [cursor, setCursor] = useState(0);
@@ -44,7 +46,7 @@ export default function CommandPalette({
 
   const allItems = [
     ...COMMANDS.map((c) => ({ type: "command" as const, ...c })),
-    ...ALL_PLATFORMS.map((p) => ({ type: "platform" as const, id: p, label: p, action: `platform:${p}` })),
+    ...platforms.map((p) => ({ type: "platform" as const, id: p, label: p, action: `platform:${p}` })),
   ];
 
   const filtered = query
@@ -60,7 +62,7 @@ export default function CommandPalette({
         const next = selectedPlatforms.includes(p)
           ? selectedPlatforms.filter((x) => x !== p)
           : [...selectedPlatforms, p];
-        onSelectPlatform(next.length === ALL_PLATFORMS.length ? [] : next);
+        onSelectPlatform(next.length >= platforms.length ? [] : next);
       } else if (action.startsWith("section:")) {
         const id = action.slice(8);
         const el = document.getElementById(`section-${id}`);
@@ -68,7 +70,7 @@ export default function CommandPalette({
       }
       closeAndReset();
     },
-    [closeAndReset, onSelectPlatform, selectedPlatforms]
+    [closeAndReset, onSelectPlatform, selectedPlatforms, platforms.length]
   );
 
   const handleKeyDown = useCallback(
@@ -161,7 +163,7 @@ export default function CommandPalette({
           {!query && <p className="cmd-section-title">Platforms</p>}
           {(query
             ? filtered.filter((i) => i.type === "platform")
-            : ALL_PLATFORMS.map((p) => ({
+            : platforms.map((p) => ({
                 type: "platform" as const,
                 id: p,
                 label: p,
@@ -180,7 +182,7 @@ export default function CommandPalette({
                 onClick={() => handleSelect(item.action)}
                 tabIndex={-1}
               >
-                <PlatformLogo platform={item.label} size={16} />
+                <PlatformLogo platform={item.label} size={28} />
                 <span>{item.label}</span>
                 {isActive && (
                   <span className="cmd-shortcut" style={{ color: "var(--amber)" }}>

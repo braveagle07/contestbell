@@ -140,8 +140,8 @@ export default function HeroCard({ contest, reason, tz, onContestMode }: HeroCar
         />
 
         {/* Row 1: platform + label */}
-        <div className="flex items-center gap-2 mb-4">
-          <PlatformLogo platform={contest.platform} size={24} />
+        <div className="flex items-center gap-2.5 mb-4">
+          <PlatformLogo platform={contest.platform} size={36} />
           <span
             className="text-xs font-semibold uppercase tracking-widest"
             style={{ color: "var(--text-muted)", fontFamily: "var(--font-heading)", letterSpacing: "0.12em" }}

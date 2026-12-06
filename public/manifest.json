@@ -1,21 +1,21 @@
 {
-  "name": "Contest Reminder",
-  "short_name": "Contests",
+  "name": "ContestBell",
+  "short_name": "ContestBell",
   "description": "Track upcoming coding contests from Codeforces, LeetCode, CodeChef, AtCoder and more",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#0b0b18",
-  "theme_color": "#0f0f1a",
+  "background_color": "#0E1116",
+  "theme_color": "#0E1116",
   "orientation": "portrait-primary",
   "icons": [
     {
-      "src": "/icons/icon-192x192.png",
+      "src": "/logos/brand/icon-192.png",
       "sizes": "192x192",
       "type": "image/png",
       "purpose": "any maskable"
     },
     {
-      "src": "/icons/icon-512x512.png",
+      "src": "/logos/brand/icon-512.png",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "any maskable"

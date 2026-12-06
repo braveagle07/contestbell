@@ -1,37 +1,82 @@
 /**
- * Build-time check: verifies every platform in PLATFORMS map has a logo file.
- * Run with: npx tsx scripts/check-logos.ts
- * This is automatically called in next.config.ts.
+ * Build-time check (runs in `npm run prebuild`):
+ * Verifies every platform and brand logo path:
+ * 1. Non-null and exists on disk
+ * 2. Contains no spaces or uppercase letters
+ * 3. Exact case matches disk entry (safe on case-sensitive Linux/Vercel)
  */
-import * as fs from "fs";
-import * as path from "path";
-import { PLATFORMS } from "../lib/platforms";
+import * as fs from "node:fs";
+import * as path from "node:path";
+import { BRAND_LOGOS, PLATFORMS } from "../lib/platforms";
 
-const ROOT = path.join(process.cwd());
-const missing: string[] = [];
-const found: string[] = [];
+const PUBLIC_DIR = path.join(process.cwd(), "public");
+const failures: string[] = [];
+const ok: string[] = [];
+
+function verifyAsset(label: string, relUrl: string | null): void {
+  if (!relUrl) {
+    failures.push(`${label}: logo path is null`);
+    return;
+  }
+
+  if (/[A-Z\s]/.test(relUrl)) {
+    failures.push(`${label}: path contains uppercase or whitespace (${relUrl})`);
+    return;
+  }
+
+  const trimmed = relUrl.replace(/^\//, "");
+  const segments = trimmed.split("/");
+  let currentDir = PUBLIC_DIR;
+
+  for (let i = 0; i < segments.length; i++) {
+    const seg = segments[i];
+    if (!fs.existsSync(currentDir)) {
+      failures.push(`${label}: directory missing for ${relUrl}`);
+      return;
+    }
+    const entries = fs.readdirSync(currentDir);
+    if (!entries.includes(seg)) {
+      const ciMatch = entries.find((e) => e.toLowerCase() === seg.toLowerCase());
+      if (ciMatch) {
+        failures.push(
+          `${label}: case mismatch for ${relUrl} — referenced "${seg}" but disk has "${ciMatch}"`
+        );
+      } else {
+        failures.push(`${label}: missing file ${path.join(PUBLIC_DIR, trimmed)}`);
+      }
+      return;
+    }
+    currentDir = path.join(currentDir, seg);
+  }
+
+  const stat = fs.statSync(currentDir);
+  if (!stat.isFile() || stat.size === 0) {
+    failures.push(`${label}: not a non-empty file (${relUrl})`);
+    return;
+  }
+
+  ok.push(`${label}: ${relUrl}`);
+}
 
 for (const [name, meta] of Object.entries(PLATFORMS)) {
-  if (!meta.logo) {
-    console.log(`  [MONOGRAM] ${name} — using monogram fallback "${meta.monogram}"`);
-    continue;
-  }
-  const fullPath = path.join(ROOT, "public", meta.logo.replace(/^\//, ""));
-  if (!fs.existsSync(fullPath)) {
-    missing.push(`  ✗ ${name}: ${meta.logo} NOT FOUND at ${fullPath}`);
-  } else {
-    found.push(`  ✓ ${name}: ${meta.logo}`);
-  }
+  verifyAsset(`Platform[${name}]`, meta.logo);
 }
 
-console.log("\n=== ContestBell Logo Check ===");
-found.forEach(m => console.log(m));
-if (missing.length > 0) {
-  console.log("\nMISSING LOGOS:");
-  missing.forEach(m => console.error(m));
-  console.log(`\n${missing.length} logo file(s) missing. Using monogram fallbacks.`);
-  // Non-fatal: log but don't fail the build
-  // To make it fatal, uncomment: process.exit(1);
-} else {
-  console.log("\nAll platform logos found ✓");
+for (const [key, relUrl] of Object.entries(BRAND_LOGOS)) {
+  verifyAsset(`Brand[${key}]`, relUrl);
 }
+
+console.log("=== ContestBell Asset Check ===");
+for (const line of ok) {
+  console.log(`  ✓ ${line}`);
+}
+
+if (failures.length > 0) {
+  console.error("\nASSET CHECK FAILED:");
+  for (const err of failures) {
+    console.error(`  ✗ ${err}`);
+  }
+  process.exit(1);
+}
+
+console.log(`\nAll ${ok.length} platform & brand assets verified ✓`);

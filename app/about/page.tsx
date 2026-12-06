@@ -1,7 +1,7 @@
 "use client";
 
-import Image from "next/image";
 import Link from "next/link";
+import BrandLogo from "@/components/BrandLogo";
 
 export default function AboutPage() {
   return (
@@ -9,14 +9,7 @@ export default function AboutPage() {
       <header className="site-header" role="banner">
         <div className="container flex items-center gap-4 safe-x" style={{ height: 56 }}>
           <Link href="/" aria-label="ContestBell — home" className="bell-logo flex-shrink-0">
-            <Image
-              src="/logos/brand/logo-dark.png"
-              alt="ContestBell"
-              width={140}
-              height={32}
-              priority
-              style={{ height: 30, width: "auto" }}
-            />
+            <BrandLogo variant="header" />
           </Link>
         </div>
       </header>

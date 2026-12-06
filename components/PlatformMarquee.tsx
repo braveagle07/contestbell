@@ -3,9 +3,17 @@
 import PlatformLogo from "./PlatformLogo";
 import { ALL_PLATFORMS } from "@/lib/platforms";
 
-export default function PlatformMarquee() {
+interface PlatformMarqueeProps {
+  platforms?: string[];
+}
+
+export default function PlatformMarquee({
+  platforms = ALL_PLATFORMS,
+}: PlatformMarqueeProps) {
+  if (platforms.length === 0) return null;
+
   // Duplicate for seamless loop
-  const items = [...ALL_PLATFORMS, ...ALL_PLATFORMS];
+  const items = [...platforms, ...platforms];
 
   return (
     <div
@@ -21,7 +29,7 @@ export default function PlatformMarquee() {
             className="flex items-center gap-2 px-6"
             style={{ minWidth: "max-content" }}
           >
-            <PlatformLogo platform={platform} size={18} />
+            <PlatformLogo platform={platform} size={28} />
             <span
               className="text-[var(--text-muted)] text-xs font-medium"
               style={{ fontFamily: "var(--font-ui)" }}

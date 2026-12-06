@@ -73,7 +73,7 @@ export function TimetableRow({
     <div ref={rowRef} className={`contest-row ${stateClass}`} role="row">
       {/* Name + platform */}
       <div className="row-name px-0 py-1" role="cell">
-        <PlatformLogo platform={contest.platform} size={20} />
+        <PlatformLogo platform={contest.platform} size={28} />
         <div className="min-w-0">
           <span className="row-platform block" style={{ marginBottom: 1 }}>
             {contest.platform}
@@ -226,7 +226,7 @@ export function MobileCard({
     <div className={`contest-card-mobile ${stateClass}`}>
       {/* Header row */}
       <div className="flex items-center gap-2 mb-2">
-        <PlatformLogo platform={contest.platform} size={20} />
+        <PlatformLogo platform={contest.platform} size={28} />
         <span className="row-platform">{contest.platform}</span>
         {isEstimated && <span className="badge-estimated">EST.</span>}
         {isLive && (

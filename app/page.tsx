@@ -1,6 +1,5 @@
 "use client";
 
-import Image from "next/image";
 import Link from "next/link";
 import useSWR from "swr";
 import { useState, useEffect, useCallback, useRef, useMemo, useSyncExternalStore } from "react";
@@ -23,6 +22,8 @@ import {
 } from "@/lib/utils";
 import { calibrateServerClock, useNow } from "@/lib/now";
 import { rankHeroContests } from "@/lib/priority";
+import { ALL_PLATFORMS, BRAND_LOGOS } from "@/lib/platforms";
+import BrandLogo from "@/components/BrandLogo";
 import { localPrefs, PREFS_CHANGE_EVENT } from "@/lib/prefs";
 import PlatformFilters from "@/components/PlatformFilters";
 import ContestSectionComponent from "@/components/ContestSection";
@@ -415,7 +416,7 @@ export default function HomePage() {
         setTimeout(() => {
           new Notification(title, {
             body,
-            icon: "/brand/app-icon.png",
+            icon: BRAND_LOGOS.icon192,
             tag: `${contest.id}-${delay}`,
           });
         }, delay);
@@ -470,6 +471,14 @@ export default function HomePage() {
       ? rawContests.filter((c) => c.endMs > nowMs)
       : rawContests;
 
+  const activePlatformSet = new Set(activeContests.map((c) => c.platform));
+  const availablePlatforms = [
+    ...ALL_PLATFORMS.filter((p) => activePlatformSet.has(p)),
+    ...Array.from(activePlatformSet).filter(
+      (p) => !(ALL_PLATFORMS as readonly string[]).includes(p)
+    ),
+  ];
+
   const filtered =
     selectedPlatforms.length === 0
       ? activeContests
@@ -517,6 +526,7 @@ export default function HomePage() {
         onClose={() => setCmdOpen(false)}
         selectedPlatforms={selectedPlatforms}
         onSelectPlatform={setSelectedPlatforms}
+        platforms={availablePlatforms.length > 0 ? availablePlatforms : ALL_PLATFORMS}
       />
 
       {/* ─── Scroll progress bar ───────────────────────────────────────────────── */}
@@ -547,25 +557,7 @@ export default function HomePage() {
             className={`bell-logo flex-shrink-0 ${bellRinging ? "ringing" : ""}`}
             aria-label="ContestBell — home"
           >
-            {mounted ? (
-              <Image
-                src={theme === "dark" ? "/brand/logo-dark.png" : "/brand/logo-light.png"}
-                alt="ContestBell"
-                width={140}
-                height={40}
-                priority
-                style={{ height: 40, width: "auto" }}
-              />
-            ) : (
-              <Image
-                src="/brand/logo-dark.png"
-                alt="ContestBell"
-                width={140}
-                height={40}
-                priority
-                style={{ height: 40, width: "auto" }}
-              />
-            )}
+            <BrandLogo variant="header" />
           </Link>
 
           {/* Live badge */}
@@ -674,7 +666,7 @@ export default function HomePage() {
       <main className="container safe-x" style={{ paddingTop: 32, paddingBottom: 64 }}>
         {/* Platform marquee */}
         <div style={{ marginBottom: 32 }}>
-          <PlatformMarquee />
+          <PlatformMarquee platforms={availablePlatforms} />
         </div>
 
         {/* Hero card — priority-ranked next up (client-rendered to avoid hydration mismatch) */}
@@ -757,6 +749,7 @@ export default function HomePage() {
           <PlatformFilters
             selected={selectedPlatforms}
             onChange={setSelectedPlatforms}
+            platforms={availablePlatforms}
           />
         </div>
 
@@ -819,23 +812,7 @@ export default function HomePage() {
       >
         <div className="container flex flex-col sm:flex-row items-center justify-between gap-3">
           <Link href="/" aria-label="ContestBell">
-            {mounted ? (
-              <Image
-                src={theme === "dark" ? "/brand/logo-dark.png" : "/brand/logo-light.png"}
-                alt="ContestBell"
-                width={100}
-                height={24}
-                style={{ height: 22, width: "auto", opacity: 0.6 }}
-              />
-            ) : (
-              <Image
-                src="/brand/logo-dark.png"
-                alt="ContestBell"
-                width={100}
-                height={24}
-                style={{ height: 22, width: "auto", opacity: 0.6 }}
-              />
-            )}
+            <BrandLogo variant="footer" />
           </Link>
           <p
             className="text-xs text-center"

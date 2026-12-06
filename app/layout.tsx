@@ -35,7 +35,7 @@ export const metadata: Metadata = {
     description:
       "Every major coding contest, one place. Live countdowns. Calendar reminders. Zero excuses.",
     type: "website",
-    images: ["/brand/logo-dark.png"],
+    images: ["/logos/brand/icon-512.png"],
   },
 };
 
@@ -71,8 +71,9 @@ export default function RootLayout({
       <head>
         {/* Theme init — must run before paint */}
         <script dangerouslySetInnerHTML={{ __html: themeInitScript }} />
-        <link rel="apple-touch-icon" href="/brand/app-icon.png" />
-        <link rel="icon" type="image/png" href="/brand/app-icon.png" />
+        <link rel="apple-touch-icon" href="/logos/brand/apple-touch-icon.png" />
+        <link rel="icon" type="image/svg+xml" href="/logos/brand/favicon.svg" />
+        <link rel="icon" type="image/png" sizes="192x192" href="/logos/brand/icon-192.png" />
       </head>
       <body>{children}</body>
     </html>

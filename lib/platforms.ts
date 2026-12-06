@@ -1,9 +1,9 @@
 /**
- * Central platform registry — single source of truth.
- * Maps every platform name to its exact logo filename under /public/logos/platforms/.
+ * Central platform & brand asset registry — single source of truth.
+ * Maps every platform name to its exact lowercase filename under /public/logos/platforms/.
  * null = no file present → use monogram fallback.
  *
- * BUILD CHECK: scripts/check-logos.ts verifies every non-null path exists at build time.
+ * BUILD CHECK: scripts/check-logos.ts verifies every path exists with exact case in prebuild.
  */
 
 export interface PlatformMeta {
@@ -19,6 +19,16 @@ export interface PlatformMeta {
   url: string;
 }
 
+export const BRAND_LOGOS = {
+  markDark: "/logos/brand/contestbell-mark.svg",
+  markLight: "/logos/brand/contestbell-mark-light.svg",
+  appIconSvg: "/logos/brand/contestbell-icon.svg",
+  favicon: "/logos/brand/favicon.svg",
+  appleTouchIcon: "/logos/brand/apple-touch-icon.png",
+  icon192: "/logos/brand/icon-192.png",
+  icon512: "/logos/brand/icon-512.png",
+} as const;
+
 export const PLATFORMS: Record<string, PlatformMeta> = {
   Codeforces: {
     name: "Codeforces",
@@ -29,7 +39,7 @@ export const PLATFORMS: Record<string, PlatformMeta> = {
   },
   CodeChef: {
     name: "CodeChef",
-    logo: "/logos/platforms/codechef.png",
+    logo: "/logos/platforms/codechef.jpg",
     monogram: "CC",
     monoBg: "rgba(139,96,60,0.15)",
     url: "https://www.codechef.com",
@@ -50,21 +60,21 @@ export const PLATFORMS: Record<string, PlatformMeta> = {
   },
   HackerRank: {
     name: "HackerRank",
-    logo: null,
+    logo: "/logos/platforms/hackerrank.jpg",
     monogram: "HR",
     monoBg: "rgba(0,200,115,0.12)",
     url: "https://www.hackerrank.com",
   },
   HackerEarth: {
     name: "HackerEarth",
-    logo: null,
+    logo: "/logos/platforms/hackerearth.png",
     monogram: "HE",
     monoBg: "rgba(50,130,210,0.12)",
     url: "https://www.hackerearth.com",
   },
   TopCoder: {
     name: "TopCoder",
-    logo: null,
+    logo: "/logos/platforms/topcoder.png",
     monogram: "TC",
     monoBg: "rgba(220,60,60,0.12)",
     url: "https://www.topcoder.com",
