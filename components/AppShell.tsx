@@ -1,9 +1,11 @@
 "use client";
 
 import { useEffect, useState, type ReactNode } from "react";
+import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
+  AlertCircle,
   Bell,
   CalendarDays,
   Crosshair,
@@ -11,6 +13,7 @@ import {
   LayoutDashboard,
   ListChecks,
   LogIn,
+  LogOut,
   Menu,
   Moon,
   RefreshCw,
@@ -18,12 +21,14 @@ import {
   Settings,
   Star,
   Sun,
+  UploadCloud,
   User,
   Volume2,
   VolumeX,
   X,
 } from "lucide-react";
 import { ALL_PLATFORMS } from "@/lib/platforms";
+import { useAuth } from "@/lib/supabase/auth-context";
 import { applyThemeWithTransition, useClientPrefs } from "@/lib/use-contests";
 import { getZoneAbbr } from "@/lib/utils";
 import BrandLogo from "./BrandLogo";
@@ -64,6 +69,7 @@ export default function AppShell({
   const pathname = usePathname() || "/";
   const [cmdOpen, setCmdOpen] = useState(false);
   const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
+  const auth = useAuth();
 
   const {
     timezone,
@@ -96,6 +102,9 @@ export default function AppShell({
     href === "/" ? pathname === "/" : pathname === href || pathname.startsWith(`${href}/`);
 
   const zoneLabel = mounted ? getZoneAbbr(timezone) : "IST";
+  const displayName =
+    auth.profile?.displayName ?? auth.profile?.email?.split("@")[0] ?? "Account";
+  const avatarUrl = auth.profile?.avatarUrl ?? null;
 
   return (
     <div className="app-shell">
@@ -311,21 +320,127 @@ export default function AppShell({
                 )}
               </button>
 
-              {/* Auth status chip — signed out shows Sign in with Google (Run 2 preview link) */}
-              <Link
-                href="/profile"
-                prefetch={false}
-                className="btn-ghost !text-xs hidden sm:inline-flex"
-                aria-label="Sign in with Google"
-              >
-                <LogIn size={13} aria-hidden="true" />
-                <span>Sign in with Google</span>
-              </Link>
+              {/* Auth status chip — signed out triggers Google OAuth; signed in shows Google avatar + Sign out */}
+              {auth.user ? (
+                <div className="hidden sm:inline-flex items-center gap-1.5">
+                  <Link
+                    href="/profile"
+                    prefetch={false}
+                    className="btn-ghost !text-xs !px-2.5"
+                    aria-label={`Profile for ${displayName}`}
+                  >
+                    {avatarUrl ? (
+                      <Image
+                        src={avatarUrl}
+                        alt={displayName}
+                        width={18}
+                        height={18}
+                        unoptimized
+                        className="rounded-full object-cover"
+                      />
+                    ) : (
+                      <User size={13} aria-hidden="true" />
+                    )}
+                    <span className="max-w-[110px] truncate">{displayName}</span>
+                  </Link>
+                  <button
+                    type="button"
+                    className="btn-icon"
+                    onClick={() => void auth.signOut()}
+                    aria-label="Sign out"
+                    title="Sign out"
+                  >
+                    <LogOut size={13} />
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  className="btn-ghost !text-xs hidden sm:inline-flex"
+                  onClick={() => void auth.signInWithGoogle(pathname)}
+                  aria-label="Sign in with Google"
+                >
+                  <LogIn size={13} aria-hidden="true" />
+                  <span>Sign in with Google</span>
+                </button>
+              )}
             </div>
           </div>
         </header>
 
         <main className="container safe-x flex-1 relative z-10" style={{ paddingTop: 24, paddingBottom: 48 }}>
+          {/* Auth Error Notice (honest failure report) */}
+          {auth.authError && (
+            <div
+              className="setup-banner flex items-center justify-between gap-3 mb-5"
+              role="alert"
+            >
+              <div className="flex items-center gap-2 min-w-0">
+                <AlertCircle size={15} style={{ color: "var(--brand-amber)", flexShrink: 0 }} />
+                <p className="text-xs" style={{ color: "var(--text-primary)" }}>
+                  {auth.authError}
+                </p>
+              </div>
+              <button
+                type="button"
+                className="btn-icon !w-7 !h-7 flex-shrink-0"
+                onClick={auth.clearAuthError}
+                aria-label="Dismiss auth error"
+              >
+                <X size={13} />
+              </button>
+            </div>
+          )}
+
+          {/* First Sign-In One-Confirm Local Import Prompt (zero duplicates) */}
+          {auth.user && auth.pendingImport && (
+            <section
+              className="setup-banner flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-6"
+              aria-label="Import local browser data"
+            >
+              <div className="flex items-start gap-2.5">
+                <UploadCloud
+                  size={16}
+                  className="mt-0.5 flex-shrink-0"
+                  style={{ color: "var(--accent-text)" }}
+                  aria-hidden="true"
+                />
+                <div>
+                  <p
+                    className="text-sm font-semibold"
+                    style={{ fontFamily: "var(--font-heading)", color: "var(--text-primary)" }}
+                  >
+                    Import local workspace into your Google account?
+                  </p>
+                  <p className="text-xs" style={{ color: "var(--text-secondary)" }}>
+                    Found {auth.pendingImport.reminderIds.length} reminder(s),{" "}
+                    {auth.pendingImport.favoriteContestIds.length} starred contest(s), and{" "}
+                    {auth.pendingImport.favoritePlatforms.length} preferred platform(s) in this browser.
+                    Confirmed items merge once with zero duplicates.
+                  </p>
+                </div>
+              </div>
+              <div className="flex items-center gap-2 flex-shrink-0">
+                <button
+                  type="button"
+                  className="btn-primary !text-xs"
+                  disabled={auth.importing}
+                  onClick={() => void auth.confirmLocalImport()}
+                >
+                  <span>{auth.importing ? "Importing..." : "Import local data"}</span>
+                </button>
+                <button
+                  type="button"
+                  className="btn-ghost !text-xs"
+                  disabled={auth.importing}
+                  onClick={() => void auth.dismissLocalImport()}
+                >
+                  <span>Skip</span>
+                </button>
+              </div>
+            </section>
+          )}
+
           {children}
         </main>
 
@@ -360,7 +475,7 @@ export default function AppShell({
         </footer>
       </div>
 
-      {/* Mobile Bottom Navigation Drawer + Bar (< 960px) */}
+      {/* Mobile Bottom Navigation Drawer + Bar (< 1024px) */}
       {mobileMoreOpen && (
         <div
           className="fixed inset-0 z-50 lg:hidden flex flex-col justify-end"
@@ -407,6 +522,33 @@ export default function AppShell({
                 );
               })}
             </div>
+
+            {auth.user ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileMoreOpen(false);
+                  void auth.signOut();
+                }}
+                className="btn-ghost w-full justify-center text-xs mb-2"
+              >
+                <LogOut size={13} aria-hidden="true" />
+                <span>Sign out ({displayName})</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileMoreOpen(false);
+                  void auth.signInWithGoogle(pathname);
+                }}
+                className="btn-primary w-full justify-center text-xs mb-2"
+              >
+                <LogIn size={13} aria-hidden="true" />
+                <span>Sign in with Google</span>
+              </button>
+            )}
+
             <Link
               href="/about"
               onClick={() => setMobileMoreOpen(false)}

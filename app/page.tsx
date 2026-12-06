@@ -31,6 +31,7 @@ import {
 import { rankHeroContests } from "@/lib/priority";
 import { computeTension } from "@/lib/motion";
 import { canNotifyContest } from "@/lib/prefs";
+import { useAuth } from "@/lib/supabase/auth-context";
 import { useClientPrefs, useContestData } from "@/lib/use-contests";
 import AppShell from "@/components/AppShell";
 import LivingField from "@/components/LivingField";
@@ -74,11 +75,14 @@ export default function HomePage() {
     availablePlatforms,
   } = useContestData();
 
+  const auth = useAuth();
   const {
     timezone,
     selectedPlatforms,
     setSelectedPlatforms,
     notifScheduled,
+    getContestOffsets,
+    toggleContestOffset,
     favoritesSet,
     mutedSet,
     soundOn,
@@ -305,9 +309,15 @@ export default function HomePage() {
         <section className="mb-6" aria-label="Dashboard overview">
           <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 mb-4">
             <div>
-              <h1 className="h1 mb-1">Command Center</h1>
+              <h1 className="h1 mb-1">
+                {auth.user
+                  ? `Welcome back, ${(auth.profile?.displayName ?? auth.profile?.email?.split("@")[0] ?? "Coder").split(" ")[0]}`
+                  : "Command Center"}
+              </h1>
               <p className="text-xs sm:text-sm" style={{ color: "var(--text-secondary)" }}>
-                Signed-out local workspace &middot; Track upcoming rounds, star favorites, and enter Focus Mode.
+                {auth.user
+                  ? "Synced with Google account · Track upcoming rounds, manage multi-offset alerts, and enter Focus Mode."
+                  : "Signed-out local workspace · Track upcoming rounds, star favorites, and enter Focus Mode."}
               </p>
             </div>
             {data && mounted && (
@@ -364,6 +374,10 @@ export default function HomePage() {
                 tz={timezone}
                 notifScheduled={notifScheduled}
                 onScheduleNotif={handleScheduleNotif}
+                activeOffsets={getContestOffsets(heroRanking.primary.id)}
+                onToggleOffset={(c, offset) =>
+                  void toggleContestOffset(c, offset, (msg) => addToast(msg, "info"))
+                }
                 onContestMode={setContestModeContest}
               />
             </div>
@@ -426,15 +440,15 @@ export default function HomePage() {
                     <Download size={12} aria-hidden="true" />
                     <span>Export .ics</span>
                   </button>
-                  <Link href="/reminders" prefetch={false} className="btn-ghost justify-start text-xs">
+                  <Link href="/reminders" className="btn-ghost justify-start text-xs">
                     <Bell size={12} aria-hidden="true" />
                     <span>Reminders ({notifScheduled.size})</span>
                   </Link>
-                  <Link href="/favorites" prefetch={false} className="btn-ghost justify-start text-xs">
+                  <Link href="/favorites" className="btn-ghost justify-start text-xs">
                     <Star size={12} aria-hidden="true" />
                     <span>Favorites ({favoritesSet.size})</span>
                   </Link>
-                  <Link href="/calendar" prefetch={false} className="btn-ghost justify-start text-xs">
+                  <Link href="/calendar" className="btn-ghost justify-start text-xs">
                     <CalendarPlus size={12} aria-hidden="true" />
                     <span>Calendar</span>
                   </Link>
@@ -532,9 +546,8 @@ export default function HomePage() {
             role="tab"
             aria-selected={mobileTab === "upcoming"}
             onClick={() => setMobileTab("upcoming")}
-            className={`flex-1 py-1.5 px-3 rounded text-xs font-semibold inline-flex items-center justify-center gap-1.5 ${
-              mobileTab === "upcoming" ? "btn-primary !min-h-[32px]" : "text-[var(--text-secondary)]"
-            }`}
+            className={`flex-1 py-1.5 px-3 rounded text-xs font-semibold inline-flex items-center justify-center gap-1.5 ${mobileTab === "upcoming" ? "btn-primary !min-h-[32px]" : "text-[var(--text-secondary)]"
+              }`}
           >
             <ListChecks size={13} aria-hidden="true" />
             <span>Upcoming</span>
@@ -544,9 +557,8 @@ export default function HomePage() {
             role="tab"
             aria-selected={mobileTab === "timeline"}
             onClick={() => setMobileTab("timeline")}
-            className={`flex-1 py-1.5 px-3 rounded text-xs font-semibold inline-flex items-center justify-center gap-1.5 ${
-              mobileTab === "timeline" ? "btn-primary !min-h-[32px]" : "text-[var(--text-secondary)]"
-            }`}
+            className={`flex-1 py-1.5 px-3 rounded text-xs font-semibold inline-flex items-center justify-center gap-1.5 ${mobileTab === "timeline" ? "btn-primary !min-h-[32px]" : "text-[var(--text-secondary)]"
+              }`}
           >
             <CalendarPlus size={13} aria-hidden="true" />
             <span>Timeline</span>
@@ -593,9 +605,8 @@ export default function HomePage() {
             {/* Secondary Bottom Band: Time Ribbon (below list on md+, Timeline tab on mobile) + Mini-Month */}
             {filtered.length > 0 && (
               <div
-                className={`mt-10 grid grid-cols-1 xl:grid-cols-3 gap-4 items-start ${
-                  mobileTab === "timeline" ? "block" : "hidden md:grid"
-                }`}
+                className={`mt-10 grid grid-cols-1 xl:grid-cols-3 gap-4 items-start ${mobileTab === "timeline" ? "block" : "hidden md:grid"
+                  }`}
               >
                 <div className="xl:col-span-2">
                   <TimeRibbon

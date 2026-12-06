@@ -1,11 +1,46 @@
 /**
  * User preferences persistence layer.
- * Currently backed by localStorage; structured behind a PrefsAdapter interface
- * so reminders/filters/timezone can later migrate to user accounts or a backend.
+ * Backs local-only signed-out storage via localStorage and supplies helpers used
+ * when merging into a user's Supabase account or resetting on sign-out.
  */
 
-export type ReminderLeadOffset = "1d" | "1h" | "30m" | "10m";
-export const REMINDER_CHIP_OFFSETS: readonly ReminderLeadOffset[] = ["1d", "1h", "30m", "10m"];
+export type ReminderLeadOffset = "24h" | "1h" | "15m" | "at_start";
+
+export const REMINDER_CHIP_OFFSETS: readonly ReminderLeadOffset[] = [
+  "24h",
+  "1h",
+  "15m",
+  "at_start",
+];
+
+export const REMINDER_OFFSET_LABELS: Record<ReminderLeadOffset, string> = {
+  "24h": "24h before",
+  "1h": "1h before",
+  "15m": "15m before",
+  at_start: "At start",
+};
+
+export const REMINDER_OFFSET_SHORT: Record<ReminderLeadOffset, string> = {
+  "24h": "24h",
+  "1h": "1h",
+  "15m": "15m",
+  at_start: "Start",
+};
+
+export const REMINDER_OFFSET_MS: Record<ReminderLeadOffset, number> = {
+  "24h": 24 * 60 * 60 * 1000,
+  "1h": 60 * 60 * 1000,
+  "15m": 15 * 60 * 1000,
+  at_start: 0,
+};
+
+export const DEFAULT_REMINDER_OFFSETS: readonly ReminderLeadOffset[] = [
+  "24h",
+  "1h",
+  "15m",
+  "at_start",
+];
+
 export type PaletteId = "violet" | "forest";
 export type ThemeId = "dark" | "light";
 export const DEFAULT_PALETTE: PaletteId = "violet";
@@ -14,11 +49,37 @@ export function canNotifyContest(contest: { confidence: string }): boolean {
   return contest.confidence !== "estimated";
 }
 
+export function normalizeReminderOffsets(raw: unknown): ReminderLeadOffset[] {
+  if (!Array.isArray(raw)) return [];
+  const mapped: ReminderLeadOffset[] = [];
+  for (const item of raw) {
+    if (typeof item !== "string") continue;
+    let norm: ReminderLeadOffset | null = null;
+    if (item === "24h" || item === "1d") norm = "24h";
+    else if (item === "1h") norm = "1h";
+    else if (item === "15m" || item === "30m" || item === "10m") norm = "15m";
+    else if (item === "at_start" || item === "at-start") norm = "at_start";
+    if (norm && !mapped.includes(norm)) mapped.push(norm);
+  }
+  return mapped;
+}
+
 /**
- * Keep multi-offset notification chips behind an explicit feature flag until
- * background push/service-worker notifications ship, so UI never over-promises.
+ * Multi-offset reminders enabled in Run 2 (24h, 1h, 15m, at-start).
  */
-export const FEATURE_MULTI_REMINDERS = false;
+export const FEATURE_MULTI_REMINDERS = true;
+
+export interface LocalDeliveryLogEntry {
+  id: string;
+  contestId: string;
+  contestName: string;
+  platform: string;
+  offsetKey: ReminderLeadOffset;
+  channel: "browser_notification" | "web_push" | "in_app";
+  status: "sent" | "failed" | "skipped";
+  deliveredAtMs: number;
+  errorMessage?: string;
+}
 
 export interface UserPrefs {
   reminders: string[];
@@ -34,7 +95,10 @@ export interface PrefsAdapter {
   removeReminder(contestId: string): string[];
   toggleReminder(contestId: string): string[];
   getReminderOffsets(contestId: string): ReminderLeadOffset[];
+  setReminderOffsets(contestId: string, offsets: ReminderLeadOffset[]): ReminderLeadOffset[];
   toggleReminderOffset(contestId: string, offset: ReminderLeadOffset): ReminderLeadOffset[];
+  getDefaultReminderOffsets(): ReminderLeadOffset[];
+  setDefaultReminderOffsets(offsets: ReminderLeadOffset[]): ReminderLeadOffset[];
   getFavorites(): string[];
   hasFavorite(contestId: string): boolean;
   toggleFavorite(contestId: string): string[];
@@ -48,17 +112,22 @@ export interface PrefsAdapter {
   setPalette(palette: PaletteId): void;
   getTheme(): ThemeId;
   setTheme(theme: ThemeId): void;
+  getNotificationLog(): LocalDeliveryLogEntry[];
+  appendNotificationLog(entry: Omit<LocalDeliveryLogEntry, "id">): LocalDeliveryLogEntry[];
+  clearAccountSessionState(): void;
 }
 
 const KEYS = {
   reminders: "cb-reminders",
   reminderOffsets: "cb-reminder-offsets",
+  defaultOffsets: "cb-default-reminder-offsets",
   favorites: "cb-favorites",
   muted: "cb-muted-contests",
   platforms: "cb-platform-filters",
   timezone: "cb-tz-2",
   palette: "cb-palette",
   theme: "cb-theme",
+  notifLog: "cb-notif-log",
 } as const;
 
 export const PREFS_CHANGE_EVENT = "cb-prefs-change";
@@ -93,7 +162,16 @@ function writeJson<T>(key: string, value: T): void {
 export const localPrefs: PrefsAdapter = {
   getReminders(): string[] {
     const list = readJson<unknown>(KEYS.reminders, []);
-    return Array.isArray(list) ? list.filter((x): x is string => typeof x === "string") : [];
+    if (!Array.isArray(list)) return [];
+    const seen = new Set<string>();
+    const out: string[] = [];
+    for (const x of list) {
+      if (typeof x === "string" && x && !seen.has(x)) {
+        seen.add(x);
+        out.push(x);
+      }
+    }
+    return out;
   },
 
   hasReminder(contestId: string): boolean {
@@ -105,12 +183,22 @@ export const localPrefs: PrefsAdapter = {
     if (current.includes(contestId)) return current;
     const next = [...current, contestId];
     writeJson(KEYS.reminders, next);
+    const existingOffsets = this.getReminderOffsets(contestId);
+    if (existingOffsets.length === 0) {
+      this.setReminderOffsets(contestId, this.getDefaultReminderOffsets());
+    }
     return next;
   },
 
   removeReminder(contestId: string): string[] {
     const next = this.getReminders().filter((id) => id !== contestId);
     writeJson(KEYS.reminders, next);
+    const map = readJson<Record<string, unknown>>(KEYS.reminderOffsets, {});
+    if (contestId in map) {
+      const rest = { ...map };
+      delete rest[contestId];
+      writeJson(KEYS.reminderOffsets, rest);
+    }
     return next;
   },
 
@@ -122,21 +210,44 @@ export const localPrefs: PrefsAdapter = {
 
   getReminderOffsets(contestId: string): ReminderLeadOffset[] {
     const map = readJson<Record<string, unknown>>(KEYS.reminderOffsets, {});
-    const arr = map?.[contestId];
-    if (!Array.isArray(arr)) return [];
-    return arr.filter((x): x is ReminderLeadOffset =>
-      REMINDER_CHIP_OFFSETS.includes(x as ReminderLeadOffset)
-    );
+    const normalized = normalizeReminderOffsets(map?.[contestId]);
+    if (normalized.length > 0) return normalized;
+    return this.hasReminder(contestId) ? this.getDefaultReminderOffsets() : [];
+  },
+
+  setReminderOffsets(contestId: string, offsets: ReminderLeadOffset[]): ReminderLeadOffset[] {
+    const clean = normalizeReminderOffsets(offsets);
+    const map = readJson<Record<string, ReminderLeadOffset[]>>(KEYS.reminderOffsets, {});
+    writeJson(KEYS.reminderOffsets, { ...map, [contestId]: clean });
+    if (clean.length > 0 && !this.hasReminder(contestId)) {
+      const next = [...this.getReminders(), contestId];
+      writeJson(KEYS.reminders, next);
+    }
+    return clean;
   },
 
   toggleReminderOffset(contestId: string, offset: ReminderLeadOffset): ReminderLeadOffset[] {
-    const map = readJson<Record<string, ReminderLeadOffset[]>>(KEYS.reminderOffsets, {});
     const current = this.getReminderOffsets(contestId);
     const next = current.includes(offset)
       ? current.filter((x) => x !== offset)
       : [...current, offset];
-    writeJson(KEYS.reminderOffsets, { ...map, [contestId]: next });
-    return next;
+    if (next.length === 0) {
+      this.removeReminder(contestId);
+      return [];
+    }
+    return this.setReminderOffsets(contestId, next);
+  },
+
+  getDefaultReminderOffsets(): ReminderLeadOffset[] {
+    const stored = normalizeReminderOffsets(readJson<unknown>(KEYS.defaultOffsets, null));
+    return stored.length > 0 ? stored : [...DEFAULT_REMINDER_OFFSETS];
+  },
+
+  setDefaultReminderOffsets(offsets: ReminderLeadOffset[]): ReminderLeadOffset[] {
+    const clean = normalizeReminderOffsets(offsets);
+    const finalList = clean.length > 0 ? clean : [...DEFAULT_REMINDER_OFFSETS];
+    writeJson(KEYS.defaultOffsets, finalList);
+    return finalList;
   },
 
   getMutedContests(): string[] {
@@ -146,7 +257,16 @@ export const localPrefs: PrefsAdapter = {
 
   getFavorites(): string[] {
     const list = readJson<unknown>(KEYS.favorites, []);
-    return Array.isArray(list) ? list.filter((x): x is string => typeof x === "string") : [];
+    if (!Array.isArray(list)) return [];
+    const seen = new Set<string>();
+    const out: string[] = [];
+    for (const x of list) {
+      if (typeof x === "string" && x && !seen.has(x)) {
+        seen.add(x);
+        out.push(x);
+      }
+    }
+    return out;
   },
 
   hasFavorite(contestId: string): boolean {
@@ -177,7 +297,9 @@ export const localPrefs: PrefsAdapter = {
   },
 
   setSelectedPlatforms(platforms: string[]): void {
-    writeJson(KEYS.platforms, platforms);
+    const seen = new Set<string>();
+    const clean = platforms.filter((p) => p && !seen.has(p) && seen.add(p));
+    writeJson(KEYS.platforms, clean);
   },
 
   getTimezone(): string | null {
@@ -231,6 +353,50 @@ export const localPrefs: PrefsAdapter = {
     document.documentElement.setAttribute("data-theme", theme);
     try {
       window.localStorage.setItem(KEYS.theme, theme);
+      notifyPrefsChange();
+    } catch {}
+  },
+
+  getNotificationLog(): LocalDeliveryLogEntry[] {
+    const list = readJson<unknown>(KEYS.notifLog, []);
+    if (!Array.isArray(list)) return [];
+    return list.filter(
+      (x): x is LocalDeliveryLogEntry =>
+        Boolean(x) &&
+        typeof x === "object" &&
+        typeof (x as LocalDeliveryLogEntry).contestId === "string" &&
+        typeof (x as LocalDeliveryLogEntry).offsetKey === "string"
+    );
+  },
+
+  appendNotificationLog(entry: Omit<LocalDeliveryLogEntry, "id">): LocalDeliveryLogEntry[] {
+    const current = this.getNotificationLog();
+    // Deduplicate same contest + offset + channel
+    const dup = current.some(
+      (e) =>
+        e.contestId === entry.contestId &&
+        e.offsetKey === entry.offsetKey &&
+        e.channel === entry.channel
+    );
+    if (dup) return current;
+    const item: LocalDeliveryLogEntry = {
+      ...entry,
+      id: `local-${entry.contestId}-${entry.offsetKey}-${entry.channel}`,
+    };
+    const next = [item, ...current].slice(0, 50);
+    writeJson(KEYS.notifLog, next);
+    return next;
+  },
+
+  clearAccountSessionState(): void {
+    if (typeof window === "undefined") return;
+    try {
+      window.localStorage.removeItem(KEYS.reminders);
+      window.localStorage.removeItem(KEYS.reminderOffsets);
+      window.localStorage.removeItem(KEYS.favorites);
+      window.localStorage.removeItem(KEYS.platforms);
+      window.localStorage.removeItem(KEYS.muted);
+      window.localStorage.removeItem(KEYS.notifLog);
       notifyPrefsChange();
     } catch {}
   },

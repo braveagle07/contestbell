@@ -2,13 +2,14 @@
 
 import { useState, useSyncExternalStore } from "react";
 import { m, AnimatePresence } from "motion/react";
-import { Bell, BellOff, Check } from "lucide-react";
+import { Bell, BellOff, Check, SlidersHorizontal } from "lucide-react";
 import type { Contest } from "@/app/types";
 import {
   FEATURE_MULTI_REMINDERS,
   PREFS_CHANGE_EVENT,
   REMINDER_CHIP_OFFSETS,
-  ReminderLeadOffset,
+  REMINDER_OFFSET_SHORT,
+  type ReminderLeadOffset,
   canNotifyContest,
   localPrefs,
 } from "@/lib/prefs";
@@ -18,6 +19,8 @@ interface ReminderControlProps {
   contest: Contest;
   isScheduled: boolean;
   onScheduleNotif: (c: Contest) => void;
+  activeOffsets?: ReminderLeadOffset[];
+  onToggleOffset?: (c: Contest, offset: ReminderLeadOffset) => void;
   variant?: "icon" | "button";
   className?: string;
 }
@@ -36,6 +39,8 @@ export default function ReminderControl({
   contest,
   isScheduled,
   onScheduleNotif,
+  activeOffsets: propOffsets,
+  onToggleOffset,
   variant = "button",
   className = "",
 }: ReminderControlProps) {
@@ -46,7 +51,8 @@ export default function ReminderControl({
     () => JSON.stringify(localPrefs.getReminderOffsets(contest.id)),
     () => "[]"
   );
-  const activeOffsets: ReminderLeadOffset[] = JSON.parse(offsetsJson);
+  const localOffsets: ReminderLeadOffset[] = JSON.parse(offsetsJson);
+  const activeOffsets = propOffsets ?? localOffsets;
 
   // EST. contests never trigger notifications
   if (!canNotifyContest(contest)) {
@@ -77,8 +83,8 @@ export default function ReminderControl({
     );
   }
 
-  // Behind feature flag until background notifications ship: clean honest toggle button
-  if (!FEATURE_MULTI_REMINDERS) {
+  // Compact table / card icon keeps 1-click toggle + clean "Remind me" aria-label
+  if (variant === "icon" || !FEATURE_MULTI_REMINDERS) {
     if (variant === "icon") {
       return (
         <button
@@ -93,7 +99,11 @@ export default function ReminderControl({
               ? `Reminder scheduled for ${contest.name}`
               : `Remind me for ${contest.name}`
           }
-          title={isScheduled ? "Reminder scheduled" : "Remind me"}
+          title={
+            isScheduled
+              ? `Reminded (${activeOffsets.map((o) => REMINDER_OFFSET_SHORT[o]).join(", ") || "on"})`
+              : "Remind me (24h, 1h, 15m, Start)"
+          }
           style={
             isScheduled
               ? { color: "var(--accent-primary)", borderColor: "var(--border-accent)" }
@@ -144,34 +154,57 @@ export default function ReminderControl({
     >
       <AnimatePresence mode="popLayout" initial={false}>
         {!expanded ? (
-          <m.button
-            key="trigger"
+          <m.div
+            key="trigger-group"
             layout="position"
-            type="button"
-            className={variant === "icon" ? "btn-icon" : "btn-ghost"}
-            onClick={() => setExpanded(true)}
-            aria-expanded={false}
-            aria-label={`Choose reminder times for ${contest.name}`}
-            style={
-              activeOffsets.length > 0 || isScheduled
-                ? { color: "var(--accent-primary)", borderColor: "var(--border-accent)" }
-                : undefined
-            }
+            className="inline-flex items-center gap-1"
           >
-            <Bell size={13} aria-hidden="true" />
-            {variant !== "icon" && (
+            <button
+              type="button"
+              className="btn-ghost"
+              onClick={() => onScheduleNotif(contest)}
+              aria-pressed={isScheduled}
+              aria-label={
+                isScheduled
+                  ? `Reminder scheduled for ${contest.name}`
+                  : `Remind me for ${contest.name}`
+              }
+              style={
+                isScheduled
+                  ? {
+                      color: "var(--accent-text)",
+                      borderColor: "var(--border-accent)",
+                      background: "var(--accent-glow)",
+                    }
+                  : undefined
+              }
+            >
+              {isScheduled ? <Bell size={13} aria-hidden="true" /> : <BellOff size={13} aria-hidden="true" />}
               <span>
-                {activeOffsets.length > 0 ? `Remind (${activeOffsets.join(", ")})` : "Remind me"}
+                {isScheduled && activeOffsets.length > 0
+                  ? `Reminded (${activeOffsets.map((o) => REMINDER_OFFSET_SHORT[o]).join(", ")})`
+                  : isScheduled
+                    ? "Reminded"
+                    : "Remind me"}
               </span>
-            )}
-          </m.button>
+            </button>
+            <button
+              type="button"
+              className="btn-icon !w-8 !h-8"
+              onClick={() => setExpanded(true)}
+              aria-label={`Customize reminder offsets for ${contest.name}`}
+              title="Customize 24h / 1h / 15m / Start offsets"
+            >
+              <SlidersHorizontal size={12} />
+            </button>
+          </m.div>
         ) : (
           <m.div
             key="chips"
             layout
-            initial={{ opacity: 0, scale: 0.95 }}
+            initial={{ opacity: 0, scale: 0.96 }}
             animate={{ opacity: 1, scale: 1 }}
-            exit={{ opacity: 0, scale: 0.95 }}
+            exit={{ opacity: 0, scale: 0.96 }}
             transition={SPRINGS.snappy}
             className="inline-flex items-center gap-1 p-1 rounded border"
             style={{
@@ -188,15 +221,19 @@ export default function ReminderControl({
                   key={offset}
                   type="button"
                   onClick={() => {
-                    localPrefs.toggleReminderOffset(contest.id, offset);
-                    onScheduleNotif(contest);
+                    if (onToggleOffset) {
+                      onToggleOffset(contest, offset);
+                    } else {
+                      localPrefs.toggleReminderOffset(contest.id, offset);
+                      onScheduleNotif(contest);
+                    }
                   }}
                   aria-pressed={selected}
                   className={`chip !min-h-[26px] !px-2 !py-0.5 text-[11px] font-mono ${
                     selected ? "active" : ""
                   }`}
                 >
-                  {offset}
+                  {REMINDER_OFFSET_SHORT[offset]}
                 </button>
               );
             })}

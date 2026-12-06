@@ -3,6 +3,7 @@
 import { ViewTransition } from "react";
 import Link from "next/link";
 import { Contest } from "@/app/types";
+import type { ReminderLeadOffset } from "@/lib/prefs";
 import {
   formatDisplayTime,
   formatDuration,
@@ -22,6 +23,8 @@ interface HeroCardProps {
   tz: string;
   notifScheduled?: Set<string>;
   onScheduleNotif?: (c: Contest) => void;
+  activeOffsets?: ReminderLeadOffset[];
+  onToggleOffset?: (c: Contest, offset: ReminderLeadOffset) => void;
   onContestMode: (c: Contest) => void;
 }
 
@@ -37,6 +40,8 @@ export default function HeroCard({
   tz,
   notifScheduled,
   onScheduleNotif,
+  activeOffsets,
+  onToggleOffset,
   onContestMode,
 }: HeroCardProps) {
   const nowMs = useNow();
@@ -193,6 +198,8 @@ export default function HeroCard({
             contest={contest}
             isScheduled={Boolean(notifScheduled?.has(contest.id))}
             onScheduleNotif={onScheduleNotif}
+            activeOffsets={activeOffsets}
+            onToggleOffset={onToggleOffset}
             variant="button"
           />
         )}

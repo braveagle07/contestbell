@@ -9,6 +9,7 @@ import "@fontsource/jetbrains-mono/500.css";
 import "@fontsource/jetbrains-mono/600.css";
 import "./globals.css";
 import MotionProvider from "@/components/MotionProvider";
+import { AuthProvider } from "@/lib/supabase/auth-context";
 
 export const metadata: Metadata = {
   metadataBase: new URL("https://contestbell.vercel.app"),
@@ -80,7 +81,9 @@ export default function RootLayout({
         <link rel="icon" type="image/png" sizes="192x192" href="/logos/brand/icon-192.png" />
       </head>
       <body>
-        <MotionProvider>{children}</MotionProvider>
+        <MotionProvider>
+          <AuthProvider>{children}</AuthProvider>
+        </MotionProvider>
       </body>
     </html>
   );

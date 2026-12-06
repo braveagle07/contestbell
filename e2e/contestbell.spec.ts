@@ -14,14 +14,15 @@ const HOUR = 60 * MIN;
 const DAY = 24 * HOUR;
 
 function makeContest(
-  overrides: Partial<Contest> & { id: string; platform: string; name: string }
+  overrides: Partial<Contest> & { id: string; platform: string; name: string },
+  anchorMs = BASE_NOW
 ): Contest {
-  const startMs = overrides.startMs ?? BASE_NOW + 4 * HOUR;
+  const startMs = overrides.startMs ?? anchorMs + 4 * HOUR;
   const durationSec = overrides.durationSec ?? 7200;
   const endMs = overrides.endMs ?? startMs + durationSec * 1000;
   const status =
     overrides.status ??
-    (BASE_NOW >= endMs ? "ended" : BASE_NOW >= startMs ? "live" : "upcoming");
+    (anchorMs >= endMs ? "ended" : anchorMs >= startMs ? "live" : "upcoming");
   return {
     id: overrides.id,
     platform: overrides.platform,
@@ -39,74 +40,74 @@ function makeContest(
   };
 }
 
-function buildDefaultFixtures(): Contest[] {
+function buildDefaultFixtures(anchorMs = BASE_NOW): Contest[] {
   return [
     makeContest({
       id: "Codeforces:2295",
       platform: "Codeforces",
       name: "Codeforces Round 999 (Div. 2)",
       url: "https://codeforces.com/contest/2295",
-      startMs: BASE_NOW - 10 * MIN,
+      startMs: anchorMs - 10 * MIN,
       durationSec: 7200,
       kind: "rated",
       confidence: "confirmed",
       source: "official",
-    }),
+    }, anchorMs),
     makeContest({
       id: "AtCoder:abc488",
       platform: "AtCoder",
       name: "AtCoder Beginner Contest 488",
       url: "https://atcoder.jp/contests/abc488",
-      startMs: BASE_NOW + 45 * MIN,
+      startMs: anchorMs + 45 * MIN,
       durationSec: 45 * 60, // 45m
       kind: "rated",
       confidence: "confirmed",
       source: "aggregator",
-    }),
+    }, anchorMs),
     makeContest({
       id: "CodeChef:START268",
       platform: "CodeChef",
       name: "Starters 268",
       url: "https://www.codechef.com/START268",
-      startMs: BASE_NOW + 8 * HOUR, // 20:00 UTC -> 01:30 IST next day!
+      startMs: anchorMs + 8 * HOUR, // +8h from anchor
       durationSec: 2 * 3600,
       kind: "rated",
       confidence: "confirmed",
       source: "aggregator",
-    }),
+    }, anchorMs),
     makeContest({
       id: "LeetCode:est-weekly-533",
       platform: "LeetCode",
       name: "Weekly Contest 533",
       url: "https://leetcode.com/contest/",
-      startMs: BASE_NOW + 3 * DAY,
+      startMs: anchorMs + 3 * DAY,
       durationSec: 90 * 60, // 1h 30m
       kind: "rated",
       confidence: "estimated",
       source: "estimated",
-    }),
+    }, anchorMs),
     makeContest({
       id: "Codeforces:2291",
       platform: "Codeforces",
       name: "ICPC 2026 Online Challenge 2",
       url: "https://codeforces.com/contest/2291",
-      startMs: BASE_NOW + 2 * HOUR,
+      startMs: anchorMs + 2 * HOUR,
       durationSec: 14 * 24 * 3600, // 14d -> Long-running only
       kind: "long",
       confidence: "confirmed",
       source: "official",
-    }),
+    }, anchorMs),
     makeContest({
       id: "Codeforces:2282",
       platform: "Codeforces",
       name: "Kotlin Heroes: Episode 15",
       url: "https://codeforces.com/contest/2282",
-      startMs: BASE_NOW + 20 * MIN,
+      startMs: anchorMs + 20 * MIN,
       durationSec: 9000,
       kind: "unrated",
       confidence: "confirmed",
       source: "official",
-    }),
+    }, anchorMs),
   ];
 }
 
@@ -853,10 +854,11 @@ test.describe("ContestBell production E2E", () => {
       } catch {}
     });
 
+    const perfNow = Date.now();
     await mockApi(perfPage, () => ({
-      contests: buildDefaultFixtures(),
-      serverTime: Date.now(),
-      cachedAt: new Date().toISOString(),
+      contests: buildDefaultFixtures(perfNow),
+      serverTime: perfNow,
+      cachedAt: new Date(perfNow).toISOString(),
       status: { primary: "ok", supplemental: "ok" },
     }));
 
@@ -1102,8 +1104,8 @@ test.describe("ContestBell production E2E", () => {
     const diag = attachDiagnostics(page);
     await page.goto("/");
 
-    // Topbar signed-out auth state
-    await expect(page.getByRole("link", { name: /Sign in with Google/i })).toBeVisible();
+    // Topbar signed-out auth state (Run 2 upgraded to an active Google OAuth sign-in button)
+    await expect(page.getByRole("button", { name: /Sign in with Google/i })).toBeVisible();
 
     // Star a contest row -> appears on /favorites
     const row = page.locator(".timetable-view .contest-row[data-contest-id='AtCoder:abc488']");
@@ -1130,5 +1132,100 @@ test.describe("ContestBell production E2E", () => {
 
     await assertCleanPage(page, diag);
     await context.close();
+  });
+
+  test("Run 2: Google auth UI, multi-offset 24h/1h/15m/Start reminders, push/iOS guidance, delivery log & mobile", async ({
+    browser,
+  }) => {
+    const context = await browser.newContext({
+      viewport: { width: 1440, height: 900 },
+      timezoneId: "Asia/Kolkata",
+    });
+    const page = await context.newPage();
+    await page.clock.install({ time: BASE_NOW });
+    await page.addInitScript(() => {
+      window.localStorage.setItem("cb-theme", "dark");
+      window.localStorage.setItem("cb-palette", "violet");
+      window.localStorage.setItem("cb-tz-2", "Asia/Kolkata");
+    });
+
+    await mockApi(page, () => ({
+      contests: buildDefaultFixtures(),
+      serverTime: BASE_NOW,
+      cachedAt: new Date(BASE_NOW).toISOString(),
+      status: { primary: "ok", supplemental: "ok" },
+    }));
+
+    const diag = attachDiagnostics(page);
+    await page.goto("/", { waitUntil: "networkidle" });
+
+    // Trigger reminder on confirmed Hero contest & inspect inline 24h / 1h / 15m / Start offsets
+    const hero = page.locator("section[aria-label^='Featured contest:']");
+    await hero.getByRole("button", { name: /Remind me for/i }).click();
+    await expect(hero.getByRole("button", { name: /Reminder scheduled for/i })).toBeVisible();
+    await hero.getByRole("button", { name: /Customize reminder offsets/i }).click();
+
+    const offsetGroup = hero.getByRole("group", { name: "Reminder lead-time options" });
+    await expect(offsetGroup.getByRole("button", { name: "24h" })).toHaveAttribute("aria-pressed", "true");
+    await expect(offsetGroup.getByRole("button", { name: "1h" })).toHaveAttribute("aria-pressed", "true");
+    await expect(offsetGroup.getByRole("button", { name: "15m" })).toHaveAttribute("aria-pressed", "true");
+    await expect(offsetGroup.getByRole("button", { name: "Start" })).toHaveAttribute("aria-pressed", "true");
+
+    // Toggle off 15m offset and verify persistence on /reminders
+    await offsetGroup.getByRole("button", { name: "15m" }).click();
+    await expect(offsetGroup.getByRole("button", { name: "15m" })).toHaveAttribute("aria-pressed", "false");
+
+    await page.goto("/reminders", { waitUntil: "networkidle" });
+    await expect(page.locator("h1:visible")).toContainText("My Reminders");
+    await expect(page.getByLabel("Default reminder offsets")).toContainText("24h before");
+    await expect(page.getByLabel("Default reminder offsets")).toContainText("At start");
+    await expect(page.getByLabel("Background Web Push notifications")).toContainText("Add to Home Screen");
+    await expect(page.getByLabel("Background Web Push notifications")).toContainText("VAPID");
+    await expect(page.getByLabel("Scheduled contest reminders")).toContainText("Codeforces Round 999");
+    await expect(page.getByLabel("Notification delivery log")).toBeVisible();
+
+    await page.screenshot({ path: path.join(SCREENS_DIR, "run2-reminders-dark-1440.png") });
+
+    // Verify /profile signed-out Google sign-in & no leaked provider strings
+    await page.goto("/profile", { waitUntil: "networkidle" });
+    await expect(
+      page.getByLabel("Sign-in status").getByRole("button", { name: /Sign in with Google/i })
+    ).toBeVisible();
+    await expect(page.getByLabel("Sign-in status")).toContainText("id, email, name, avatar");
+
+    // /auth/callback error path must redirect cleanly to /profile without console errors
+    await page.goto("/auth/callback?error=access_denied&error_description=User+cancelled", {
+      waitUntil: "networkidle",
+    });
+    await expect(page).toHaveURL(/\/profile\?auth_error=/);
+    await expect(page.locator(".setup-banner[role='alert']")).toContainText("User cancelled");
+
+    await assertCleanPage(page, diag);
+    await context.close();
+
+    // Mobile 390px light check on /reminders
+    const mobileCtx = await browser.newContext({
+      viewport: { width: 390, height: 844 },
+      timezoneId: "Asia/Kolkata",
+    });
+    const mPage = await mobileCtx.newPage();
+    await mPage.clock.install({ time: BASE_NOW });
+    await mPage.addInitScript(() => {
+      window.localStorage.setItem("cb-theme", "light");
+      window.localStorage.setItem("cb-palette", "violet");
+      window.localStorage.setItem("cb-tz-2", "Asia/Kolkata");
+    });
+    await mockApi(mPage, () => ({
+      contests: buildDefaultFixtures(),
+      serverTime: BASE_NOW,
+      cachedAt: new Date(BASE_NOW).toISOString(),
+      status: { primary: "ok", supplemental: "ok" },
+    }));
+    const mDiag = attachDiagnostics(mPage);
+    await mPage.goto("/reminders", { waitUntil: "networkidle" });
+    await expect(mPage.locator("h1:visible")).toContainText("My Reminders");
+    await mPage.screenshot({ path: path.join(SCREENS_DIR, "run2-reminders-light-390.png") });
+    await assertCleanPage(mPage, mDiag);
+    await mobileCtx.close();
   });
 });
