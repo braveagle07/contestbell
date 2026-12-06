@@ -189,8 +189,9 @@ async function assertCleanPage(page: Page, diag: Diagnostics): Promise<void> {
   // Platform logo mapping + sizing assertions
   const logoMetrics = await page.evaluate(() => {
     const tiles = Array.from(document.querySelectorAll<HTMLElement>(".platform-logo-tile"));
-    const visibleHeaderMarks = Array.from(document.querySelectorAll<HTMLImageElement>("header .bell-logo img"))
-      .filter((img) => getComputedStyle(img).display !== "none");
+    const visibleHeaderMarks = Array.from(
+      document.querySelectorAll<SVGSVGElement>("header .bell-logo svg.bell-physics-mark")
+    ).filter((svg) => getComputedStyle(svg).display !== "none");
     const visibleFooterMarks = Array.from(document.querySelectorAll<HTMLImageElement>("footer img"))
       .filter((img) => getComputedStyle(img).display !== "none");
 
@@ -209,7 +210,7 @@ async function assertCleanPage(page: Page, diag: Diagnostics): Promise<void> {
             naturalWidth: img?.naturalWidth ?? 0,
           };
         }),
-      headerMarkHeights: visibleHeaderMarks.map((img) => img.offsetHeight),
+      headerMarkHeights: visibleHeaderMarks.map((svg) => Math.round(svg.getBoundingClientRect().height)),
       footerMarkHeights: visibleFooterMarks.map((img) => img.offsetHeight),
     };
   });
@@ -632,5 +633,298 @@ test.describe("ContestBell production E2E", () => {
 
     await assertCleanPage(page, diag);
     await context.close();
+  });
+
+  test("row navigation -> /contests/[slug], nested buttons isolated, clashes & EST. notes", async ({
+    browser,
+  }) => {
+    const context = await browser.newContext({
+      viewport: { width: 1440, height: 900 },
+      timezoneId: "America/New_York",
+    });
+    const page = await context.newPage();
+    await page.clock.install({ time: BASE_NOW });
+    await page.addInitScript(() => {
+      window.localStorage.setItem("cb-theme", "dark");
+      window.localStorage.setItem("cb-tz-2", "America/New_York");
+    });
+
+    const clashFixtures = [
+      ...buildDefaultFixtures(),
+      makeContest({
+        id: "CodeChef:START_CLASH",
+        platform: "CodeChef",
+        name: "CodeChef Clash Cup",
+        url: "https://www.codechef.com/START_CLASH",
+        startMs: BASE_NOW + 60 * MIN,
+        durationSec: 7200, // overlaps AtCoder abc488 (45m..90m)
+        kind: "rated",
+      }),
+    ];
+
+    await mockApi(page, () => ({
+      contests: clashFixtures,
+      serverTime: BASE_NOW,
+      cachedAt: new Date(BASE_NOW).toISOString(),
+      status: { primary: "ok", supplemental: "ok" },
+    }));
+
+    const diag = attachDiagnostics(page);
+    await page.goto("/");
+
+    // Hover Time Ribbon pill highlights corresponding row and captures dark view
+    const ribbon = page.locator(".time-ribbon");
+    await ribbon.evaluate((el) => el.scrollIntoView({ block: "start" }));
+    const pill = page.locator(".ribbon-pill[data-contest-id='AtCoder:abc488']");
+    await pill.hover();
+    const row = page.locator(".timetable-view .contest-row[data-contest-id='AtCoder:abc488']");
+    await expect(row).toHaveClass(/is-ribbon-linked/);
+    await page.screenshot({ path: path.join(SCREENS_DIR, "ribbon-and-hover-dark.png") });
+
+    // Nested action buttons inside row must NOT navigate to /contests/[slug]
+    await row.getByRole("button", { name: /More actions/i }).click();
+    await expect(row.getByRole("menuitem", { name: /Add to Calendar/i })).toBeVisible();
+    await expect(page).toHaveURL(/\/$/);
+    await page.keyboard.press("Escape");
+
+    await row.getByRole("button", { name: /Remind me/i }).click();
+    await expect(page).toHaveURL(/\/$/);
+
+    // Click row cell text (not buttons) -> navigates cleanly to /contests/ac-abc488 via stretched link
+    const timeBox = await row.locator(".row-time").boundingBox();
+    expect(timeBox).toBeTruthy();
+    await page.mouse.click(timeBox!.x + 12, timeBox!.y + 12);
+    await expect(page).toHaveURL(/\/contests\/ac-abc488$/);
+    await page.clock.runFor(500);
+    await expect(page.locator("h1")).toContainText("AtCoder Beginner Contest 488");
+    await expect(page.getByLabel("Schedule details")).toContainText("Your timezone");
+    await expect(page.getByLabel("Schedule details")).toContainText("IST (Asia/Kolkata)");
+    await expect(page.getByLabel("Overlapping and clashing contests")).toContainText("CodeChef Clash Cup");
+    await page.screenshot({ path: path.join(SCREENS_DIR, "contest-page-dark.png"), fullPage: true });
+
+    // Toggle theme on contest page & wait for compositor circular ViewTransition before light screenshot
+    await page.locator(".theme-toggle >> visible=true").first().click();
+    await page.clock.runFor(450);
+    await new Promise((r) => setTimeout(r, 550));
+    await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
+    await page.screenshot({ path: path.join(SCREENS_DIR, "contest-page-light.png"), fullPage: true });
+
+    // Back link returns cleanly
+    await page.getByRole("link", { name: "Back to contests", exact: true }).click();
+    await expect(page).toHaveURL(/\/$/);
+    await page.clock.runFor(450);
+
+    // Estimated contest page shows estimated note
+    const estRow = page.locator(".timetable-view .contest-row[data-contest-id='LeetCode:est-weekly-533']");
+    await estRow.locator(".row-contest-name").click();
+    await expect(page).toHaveURL(/\/contests\/lc-est-weekly-533$/);
+    await page.clock.runFor(450);
+    await expect(page.getByRole("note")).toContainText("Estimated schedule");
+
+    // Unknown / ended slug shows friendly fallback with Back link and zero console/network errors
+    await page.goto("/contests/unknown-slug-999");
+    await expect(page.locator("h1")).toContainText("Contest ended or not found");
+    await expect(page.getByRole("link", { name: /Browse active contests/i })).toBeVisible();
+
+    await assertCleanPage(page, diag);
+    await context.close();
+  });
+
+  test("focus mode passes axe contrast in light & dark, Esc exits, transitions to LIVE at zero", async ({
+    browser,
+  }) => {
+    for (const theme of ["dark", "light"] as const) {
+      const context = await browser.newContext({
+        viewport: { width: 1440, height: 900 },
+        timezoneId: "Asia/Kolkata",
+      });
+      const page = await context.newPage();
+      await page.clock.install({ time: BASE_NOW });
+      await page.addInitScript((t) => {
+        window.localStorage.setItem("cb-theme", t);
+        window.localStorage.setItem("cb-tz-2", "Asia/Kolkata");
+      }, theme);
+
+      const sprintContest = makeContest({
+        id: "Codeforces:3100",
+        platform: "Codeforces",
+        name: "Focus Sprint Round",
+        url: "https://codeforces.com/contest/3100",
+        startMs: BASE_NOW + 6000, // 6 seconds until live
+        durationSec: 3600,
+        kind: "rated",
+      });
+
+      await mockApi(page, () => ({
+        contests: [sprintContest],
+        serverTime: BASE_NOW,
+        cachedAt: new Date(BASE_NOW).toISOString(),
+        status: { primary: "ok", supplemental: "ok" },
+      }));
+
+      const diag = attachDiagnostics(page);
+      await page.goto("/");
+
+      // Open Focus Mode from hero button
+      await page.locator(".hero-card").getByRole("button", { name: /Focus Mode/i }).click();
+      const dialog = page.getByRole("dialog", { name: /Focus mode:/i });
+      await expect(dialog).toBeVisible();
+      await expect(dialog).toContainText("Focus Sprint Round");
+      await page.screenshot({ path: path.join(SCREENS_DIR, `focus-${theme}.png`) });
+
+      // Axe WCAG AA check specifically with Focus Mode open
+      const axe = await new AxeBuilder({ page }).analyze();
+      expect(
+        axe.violations,
+        `Axe violations in focus mode (${theme}): ${JSON.stringify(axe.violations, null, 2)}`
+      ).toEqual([]);
+
+      if (theme === "dark") {
+        // Advance clock past T-0 to verify LIVE flip, elapsed timer, progress bar & Go button
+        await page.clock.runFor(7000);
+        await expect(dialog).toContainText("LIVE · ELAPSED");
+        await expect(dialog.getByRole("link", { name: /Go to Focus Sprint Round/i })).toBeVisible();
+        await page.screenshot({ path: path.join(SCREENS_DIR, "focus-live-dark.png") });
+      }
+
+      // Escape exits Focus Mode cleanly
+      await page.keyboard.press("Escape");
+      await expect(dialog).toHaveCount(0);
+
+      await assertCleanPage(page, diag);
+      await context.close();
+    }
+  });
+
+  test("reduced motion disables animations cleanly; scrub meets CLS < 0.1 & no >200ms long tasks", async ({
+    browser,
+  }) => {
+    // 1) Reduced motion parity check
+    const rmCtx = await browser.newContext({
+      viewport: { width: 1440, height: 900 },
+      timezoneId: "Asia/Kolkata",
+      reducedMotion: "reduce",
+    });
+    const rmPage = await rmCtx.newPage();
+    await rmPage.clock.install({ time: BASE_NOW });
+    await mockApi(rmPage, () => ({
+      contests: buildDefaultFixtures(),
+      serverTime: BASE_NOW,
+      cachedAt: new Date(BASE_NOW).toISOString(),
+      status: { primary: "ok", supplemental: "ok" },
+    }));
+    const rmDiag = attachDiagnostics(rmPage);
+    await rmPage.goto("/");
+    await rmPage.clock.runFor(300);
+
+    const activeAnimCount = await rmPage.evaluate(() =>
+      document.getAnimations().filter((a) => a.playState === "running").length
+    );
+    expect(activeAnimCount, "No running animations under prefers-reduced-motion: reduce").toBe(0);
+    await assertCleanPage(rmPage, rmDiag);
+    await rmCtx.close();
+
+    // 2) CLS + Long Task + FPS telemetry on scrub
+    const perfCtx = await browser.newContext({
+      viewport: { width: 1440, height: 900 },
+      timezoneId: "Asia/Kolkata",
+    });
+    const perfPage = await perfCtx.newPage();
+    await perfPage.addInitScript(() => {
+      window.localStorage.setItem("cb-theme", "dark");
+      window.localStorage.setItem("cb-tz-2", "Asia/Kolkata");
+      (window as unknown as { __cbCls: number; __cbLongTasks: number[] }).__cbCls = 0;
+      (window as unknown as { __cbLongTasks: number[] }).__cbLongTasks = [];
+      try {
+        new PerformanceObserver((list) => {
+          for (const entry of list.getEntries() as Array<PerformanceEntry & { value?: number; hadRecentInput?: boolean }>) {
+            if (!entry.hadRecentInput && typeof entry.value === "number") {
+              (window as unknown as { __cbCls: number }).__cbCls += entry.value;
+            }
+          }
+        }).observe({ type: "layout-shift", buffered: true });
+      } catch {}
+      try {
+        new PerformanceObserver((list) => {
+          for (const entry of list.getEntries()) {
+            (window as unknown as { __cbLongTasks: number[] }).__cbLongTasks.push(entry.duration);
+          }
+        }).observe({ type: "longtask", buffered: true });
+      } catch {}
+    });
+
+    await mockApi(perfPage, () => ({
+      contests: buildDefaultFixtures(),
+      serverTime: Date.now(),
+      cachedAt: new Date().toISOString(),
+      status: { primary: "ok", supplemental: "ok" },
+    }));
+
+    const diag = attachDiagnostics(perfPage);
+    await perfPage.goto("/");
+
+    const viewport = perfPage.locator(".ribbon-viewport");
+    await expect(viewport).toBeVisible();
+    const box = await viewport.boundingBox();
+    expect(box).toBeTruthy();
+
+    // Measure FPS while scrubbing Time Ribbon
+    const fpsPromise = perfPage.evaluate(
+      () =>
+        new Promise<number>((resolve) => {
+          let frames = 0;
+          const start = performance.now();
+          function step(now: number) {
+            frames++;
+            if (now - start >= 500) {
+              resolve(Math.round((frames * 1000) / (now - start)));
+            } else {
+              requestAnimationFrame(step);
+            }
+          }
+          requestAnimationFrame(step);
+        })
+    );
+
+    if (box) {
+      const cy = box.y + box.height / 2;
+      await perfPage.mouse.move(box.x + box.width * 0.7, cy);
+      await perfPage.mouse.down();
+      await perfPage.mouse.move(box.x + box.width * 0.25, cy, { steps: 15 });
+      await perfPage.mouse.up();
+    }
+
+    const measuredFps = await fpsPromise;
+    await perfPage.waitForTimeout(300);
+
+    const perfMetrics = await perfPage.evaluate(() => ({
+      cls: (window as unknown as { __cbCls: number }).__cbCls,
+      longTasks: (window as unknown as { __cbLongTasks: number[] }).__cbLongTasks,
+    }));
+
+    console.log(
+      `[perf-telemetry] ribbon scrub FPS=${measuredFps}, CLS=${perfMetrics.cls.toFixed(4)}, longTasks=${JSON.stringify(
+        perfMetrics.longTasks.map((d) => Math.round(d))
+      )}`
+    );
+
+    expect(perfMetrics.cls, "CLS must stay under 0.1").toBeLessThan(0.1);
+    const severeTasks = perfMetrics.longTasks.filter((d) => d > 200);
+    expect(severeTasks, "No long tasks > 200ms during scrub").toEqual([]);
+
+    // Reset scrub to Now, switch to light theme, hover pill + capture light ribbon+row view
+    const nowBtn = perfPage.getByRole("button", { name: /Jump timeline back to Now/i });
+    if (await nowBtn.count()) {
+      await nowBtn.click();
+    }
+    await perfPage.locator(".theme-toggle >> visible=true").first().click();
+    await perfPage.waitForTimeout(550);
+    await expect(perfPage.locator("html")).toHaveAttribute("data-theme", "light");
+    await perfPage.locator(".time-ribbon").evaluate((el) => el.scrollIntoView({ block: "start" }));
+    await perfPage.locator(".ribbon-pill[data-contest-id='AtCoder:abc488']").hover();
+    await perfPage.screenshot({ path: path.join(SCREENS_DIR, "ribbon-and-hover-light.png") });
+
+    await assertCleanPage(perfPage, diag);
+    await perfCtx.close();
   });
 });

@@ -2,28 +2,33 @@
 
 import Link from "next/link";
 import useSWR from "swr";
-import { useState, useEffect, useCallback, useRef, useMemo, useSyncExternalStore } from "react";
+import {
+  ViewTransition,
+  useState,
+  useEffect,
+  useCallback,
+  useRef,
+  useMemo,
+  useSyncExternalStore,
+} from "react";
 import { Contest, ApiResponse, ContestSection } from "@/app/types";
 import {
   categorizeContest,
-  isAlertZone,
   getZoneAbbr,
   normalizeTimezone,
-  playBellChime,
-  playFranticBell,
   detectTimezone,
   loadAttendance,
-  toggleGoing,
-  markAttended,
   countdownToTabTitle,
   setRedDotFavicon,
   restoreFavicon,
-  fireConfetti,
 } from "@/lib/utils";
 import { calibrateServerClock, useNow } from "@/lib/now";
 import { rankHeroContests } from "@/lib/priority";
 import { ALL_PLATFORMS, BRAND_LOGOS } from "@/lib/platforms";
+import { computeTension } from "@/lib/motion";
 import BrandLogo from "@/components/BrandLogo";
+import LivingField from "@/components/LivingField";
+import TimeRibbon from "@/components/TimeRibbon";
 import { localPrefs, PREFS_CHANGE_EVENT } from "@/lib/prefs";
 import PlatformFilters from "@/components/PlatformFilters";
 import ContestSectionComponent from "@/components/ContestSection";
@@ -101,20 +106,6 @@ function getInitialTheme(): "dark" | "light" {
   } catch {}
   return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
 }
-
-// Konami code sequence
-const KONAMI = [
-  "ArrowUp",
-  "ArrowUp",
-  "ArrowDown",
-  "ArrowDown",
-  "ArrowLeft",
-  "ArrowRight",
-  "ArrowLeft",
-  "ArrowRight",
-  "b",
-  "a",
-];
 
 // ─── Fetcher with server clock calibration ────────────────────────────────────
 async function contestsFetcher(url: string): Promise<ApiResponse> {
@@ -202,7 +193,8 @@ export default function HomePage() {
   );
 
   const [cmdOpen, setCmdOpen] = useState(false);
-  const [bellRinging, setBellRinging] = useState(false);
+  const [strikeSeq, setStrikeSeq] = useState(0);
+  const [highlightedContestId, setHighlightedContestId] = useState<string | null>(null);
   const soundRaw = useSyncExternalStore(
     subscribeClientPrefs,
     () => {
@@ -216,6 +208,16 @@ export default function HomePage() {
   );
   const soundOn = soundRaw === "true";
 
+  const mutedJson = useSyncExternalStore(
+    subscribeClientPrefs,
+    () => JSON.stringify(localPrefs.getMutedContests()),
+    () => "[]"
+  );
+  const mutedSet = useMemo(
+    () => new Set(JSON.parse(mutedJson) as string[]),
+    [mutedJson]
+  );
+
   const [contestModeContest, setContestModeContest] = useState<Contest | null>(null);
   const attendanceJson = useSyncExternalStore(
     subscribeClientPrefs,
@@ -226,18 +228,15 @@ export default function HomePage() {
     () => JSON.parse(attendanceJson) as { going: string[]; attended: string[] },
     [attendanceJson]
   );
-  const goingSet = useMemo(() => new Set(attendance.going), [attendance.going]);
   const attendedSet = useMemo(() => new Set(attendance.attended), [attendance.attended]);
   const streak = attendance.attended.length;
 
   const [toasts, setToasts] = useState<Toast[]>([]);
-  const [scrollProgress, setScrollProgress] = useState(0);
 
-  const bellTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const konamiSeq = useRef<string[]>([]);
+  const seenUpcomingRef = useRef<Set<string>>(new Set());
+  const struckLiveRef = useRef<Set<string>>(new Set());
   const toastFired1h = useRef<Set<string>>(new Set());
   const toastFired10m = useRef<Set<string>>(new Set());
-  const skippedCount = useRef(0);
 
   const addToast = useCallback((message: string, type: "info" | "roast") => {
     const id = `toast-${Date.now()}`;
@@ -245,39 +244,34 @@ export default function HomePage() {
     setTimeout(() => setToasts((prev) => prev.filter((t) => t.id !== id)), 6000);
   }, []);
 
-  // ─── Scroll progress bar ─────────────────────────────────────────────────────
+  // ─── Bell Physics single strike on contest transition to Live + sound alerts ─
   useEffect(() => {
-    const handler = () => {
-      const el = document.documentElement;
-      const scrolled = el.scrollTop / (el.scrollHeight - el.clientHeight);
-      setScrollProgress(isNaN(scrolled) ? 0 : scrolled);
-    };
-    window.addEventListener("scroll", handler, { passive: true });
-    return () => window.removeEventListener("scroll", handler);
-  }, []);
+    if (!data || nowMs === null) return;
 
-  // ─── Bell ringing logic + sound toasts (driven by shared clock) ──────────────
-  const tenSecBucket = nowMs !== null ? Math.floor(nowMs / 10_000) : null;
-  useEffect(() => {
-    if (!data || nowMs === null || tenSecBucket === null) return;
+    let shouldStrike = false;
+    for (const c of data.contests) {
+      if (mutedSet.has(c.id)) continue;
+      if (nowMs < c.startMs) {
+        seenUpcomingRef.current.add(c.id);
+      } else if (
+        nowMs >= c.startMs &&
+        nowMs < c.endMs &&
+        seenUpcomingRef.current.has(c.id) &&
+        !struckLiveRef.current.has(c.id)
+      ) {
+        struckLiveRef.current.add(c.id);
+        shouldStrike = true;
+      }
+    }
 
-    const alerting = data.contests.some(
-      (c) =>
-        (c.endMs > nowMs && categorizeContest(c, timezone, nowMs) === "live") ||
-        isAlertZone(c, nowMs)
-    );
-    if (alerting) {
-      const startT = setTimeout(() => setBellRinging(true), 0);
-      if (bellTimer.current) clearTimeout(bellTimer.current);
-      bellTimer.current = setTimeout(() => setBellRinging(false), 800);
-      return () => {
-        clearTimeout(startT);
-        if (bellTimer.current) clearTimeout(bellTimer.current);
-      };
+    if (shouldStrike) {
+      const t = setTimeout(() => setStrikeSeq((s) => s + 1), 0);
+      return () => clearTimeout(t);
     }
 
     if (soundOn) {
       for (const c of data.contests) {
+        if (mutedSet.has(c.id)) continue;
         const diff = c.startMs - nowMs;
         if (
           diff > 0 &&
@@ -286,11 +280,10 @@ export default function HomePage() {
           !toastFired1h.current.has(c.id)
         ) {
           toastFired1h.current.add(c.id);
-          playBellChime();
-          const t = setTimeout(
-            () => addToast(`Yo bro, ${c.platform} ${c.name} in 1 hour. 🔔`, "info"),
-            0
-          );
+          const t = setTimeout(() => {
+            setStrikeSeq((s) => s + 1);
+            addToast(`${c.platform} ${c.name} starts in 1 hour.`, "info");
+          }, 0);
           return () => clearTimeout(t);
         }
         if (
@@ -300,27 +293,15 @@ export default function HomePage() {
           !toastFired10m.current.has(c.id)
         ) {
           toastFired10m.current.add(c.id);
-          playBellChime();
-          const t = setTimeout(
-            () => addToast(`Bro. BRO. ${c.name} is starting. GO! 🚨`, "roast"),
-            0
-          );
+          const t = setTimeout(() => {
+            setStrikeSeq((s) => s + 1);
+            addToast(`${c.name} is starting soon.`, "roast");
+          }, 0);
           return () => clearTimeout(t);
         }
       }
-
-      if (skippedCount.current >= 3) {
-        const count = skippedCount.current;
-        skippedCount.current = 0;
-        const t = setTimeout(
-          () => addToast(`Bro you've skipped ${count} contests in a row. Are you okay? 💀`, "roast"),
-          0
-        );
-        return () => clearTimeout(t);
-      }
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [data, timezone, soundOn, tenSecBucket, addToast]);
+  }, [data, nowMs, soundOn, mutedSet, addToast]);
 
   // ─── Tab title + favicon countdown (driven by shared clock) ──────────────────
   useEffect(() => {
@@ -358,7 +339,7 @@ export default function HomePage() {
     };
   }, []);
 
-  // ─── Keyboard shortcuts + Konami ─────────────────────────────────────────────
+  // ─── Keyboard shortcuts ──────────────────────────────────────────────────────
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
       const meta = e.metaKey || e.ctrlKey;
@@ -370,21 +351,10 @@ export default function HomePage() {
         setCmdOpen(false);
         setContestModeContest(null);
       }
-
-      // Konami code
-      konamiSeq.current = [...konamiSeq.current, e.key].slice(-KONAMI.length);
-      if (konamiSeq.current.join(",") === KONAMI.join(",")) {
-        konamiSeq.current = [];
-        playFranticBell();
-        fireConfetti(0.5, 0.5);
-        setBellRinging(true);
-        setTimeout(() => setBellRinging(false), 2000);
-        addToast("🎉 Konami code activated! You found the easter egg, bro!", "roast");
-      }
     };
     window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);
-  }, [addToast]);
+  }, []);
 
   // ─── Theme toggle ─────────────────────────────────────────────────────────────
   const toggleTheme = useCallback(
@@ -398,13 +368,13 @@ export default function HomePage() {
   // ─── Notification scheduling ──────────────────────────────────────────────────
   const handleScheduleNotif = useCallback(async (contest: Contest) => {
     if (typeof window === "undefined" || !("Notification" in window)) {
-      alert("Browser notifications aren't supported. Use the Calendar button.");
+      addToast("Browser notifications aren't supported. Use Calendar or .ics.", "info");
       return;
     }
     let perm = Notification.permission;
     if (perm === "default") perm = await Notification.requestPermission();
     if (perm !== "granted") {
-      alert("Notifications blocked. Use the Calendar or .ics buttons instead.");
+      addToast("Notifications blocked — use Calendar or .ics reminders.", "info");
       return;
     }
     const start = contest.startMs ?? Date.parse(contest.startTime);
@@ -437,27 +407,17 @@ export default function HomePage() {
 
     if (scheduled) {
       localPrefs.addReminder(contest.id);
+      setStrikeSeq((s) => s + 1);
     } else {
-      alert("Contest starts in less than 15 minutes — check it now!");
+      addToast("Contest starts in under 15 minutes — check it live!", "info");
     }
-  }, []);
+  }, [addToast]);
 
-  // ─── Attendance handlers ──────────────────────────────────────────────────────
-  const handleToggleGoing = useCallback((contest: Contest) => {
-    toggleGoing(contest.id);
+  // ─── Mute & Focus Mode handlers ───────────────────────────────────────────────
+  const handleToggleMute = useCallback((contest: Contest) => {
+    localPrefs.toggleMutedContest(contest.id);
     notifyUiPrefs();
   }, []);
-
-  const handleMarkAttended = useCallback(
-    (contest: Contest) => {
-      if (attendedSet.has(contest.id)) return;
-      markAttended(contest.id);
-      notifyUiPrefs();
-      fireConfetti(0.5, 0.5);
-      addToast("🎯 Nice one! Contest attended. Streak updated!", "info");
-    },
-    [attendedSet, addToast]
-  );
 
   const handleContestMode = useCallback((contest: Contest) => {
     setContestModeContest(contest);
@@ -509,14 +469,40 @@ export default function HomePage() {
     : null;
   const zoneLabel = mounted ? getZoneAbbr(timezone) : "IST";
 
+  const tension = useMemo(
+    () =>
+      computeTension(
+        filtered.filter((c) => !mutedSet.has(c.id)),
+        nowMs,
+        notifScheduled
+      ),
+    [filtered, mutedSet, nowMs, notifScheduled]
+  );
+
   // ─── Render ───────────────────────────────────────────────────────────────────
   return (
-    <>
-      {/* Contest Mode overlay */}
+    <ViewTransition
+      enter={{
+        "nav-forward": "nav-forward",
+        "nav-back": "nav-back",
+        default: "none",
+      }}
+      exit={{
+        "nav-forward": "nav-forward",
+        "nav-back": "nav-back",
+        default: "none",
+      }}
+      default="none"
+    >
+      <LivingField tension={tension} />
+
+      {/* Focus Mode overlay */}
       {contestModeContest && (
         <ContestMode
           contest={contestModeContest}
+          tz={timezone}
           onClose={() => setContestModeContest(null)}
+          onBellStrike={() => setStrikeSeq((s) => s + 1)}
         />
       )}
 
@@ -529,40 +515,25 @@ export default function HomePage() {
         platforms={availablePlatforms.length > 0 ? availablePlatforms : ALL_PLATFORMS}
       />
 
-      {/* ─── Scroll progress bar ───────────────────────────────────────────────── */}
-      <div
-        aria-hidden="true"
-        style={{
-          position: "fixed",
-          top: 0,
-          left: 0,
-          height: 3,
-          width: `${scrollProgress * 100}%`,
-          background: "var(--amber)",
-          zIndex: 1000,
-          transition: "width 0.1s ease",
-          transformOrigin: "left",
-        }}
-      />
-
       {/* ─── Header ───────────────────────────────────────────────────────────── */}
       <header className="site-header" role="banner">
         <div
           className="container flex items-center gap-2 sm:gap-4 safe-x"
           style={{ height: 56 }}
         >
-          {/* Logo — swings on hover, rings when live */}
+          {/* Logo — Signature 3 Bell Physics spring pendulum + strike */}
           <Link
             href="/"
-            className={`bell-logo flex-shrink-0 ${bellRinging ? "ringing" : ""}`}
+            className="bell-logo flex-shrink-0"
             aria-label="ContestBell — home"
           >
-            <BrandLogo variant="header" />
+            <BrandLogo variant="header" strikeSeq={strikeSeq} />
           </Link>
 
           {/* Live badge */}
           {liveCount > 0 && mounted && (
             <span
+              role="status"
               className="status-pill ok hidden sm:inline-flex"
               aria-live="polite"
               aria-label={`${liveCount} contest${liveCount > 1 ? "s" : ""} live now`}
@@ -663,9 +634,12 @@ export default function HomePage() {
       </header>
 
       {/* ─── Main ─────────────────────────────────────────────────────────────── */}
-      <main className="container safe-x" style={{ paddingTop: 32, paddingBottom: 64 }}>
+      <main
+        className="container safe-x relative z-10"
+        style={{ paddingTop: 28, paddingBottom: 64 }}
+      >
         {/* Platform marquee */}
-        <div style={{ marginBottom: 32 }}>
+        <div style={{ marginBottom: 24 }}>
           <PlatformMarquee platforms={availablePlatforms} />
         </div>
 
@@ -676,6 +650,19 @@ export default function HomePage() {
             reason={heroRanking.reason}
             tz={timezone}
             onContestMode={handleContestMode}
+          />
+        )}
+
+        {/* Signature 1: Interactive scrubbable Time Ribbon */}
+        {!loading && mounted && filtered.length > 0 && (
+          <TimeRibbon
+            contests={filtered}
+            tz={timezone}
+            nowMs={nowMs}
+            highlightedContestId={highlightedContestId}
+            onHoverContest={setHighlightedContestId}
+            notifScheduled={notifScheduled}
+            onScheduleNotif={handleScheduleNotif}
           />
         )}
 
@@ -786,10 +773,10 @@ export default function HomePage() {
                 tz={timezone}
                 notifScheduled={notifScheduled}
                 onScheduleNotif={handleScheduleNotif}
-                goingSet={goingSet}
-                attendedSet={attendedSet}
-                onToggleGoing={handleToggleGoing}
-                onMarkAttended={handleMarkAttended}
+                mutedSet={mutedSet}
+                onToggleMute={handleToggleMute}
+                highlightedContestId={highlightedContestId}
+                onHoverContest={setHighlightedContestId}
                 onContestMode={handleContestMode}
               />
             ))}
@@ -883,6 +870,6 @@ export default function HomePage() {
           to   { transform: translateX(0);    opacity: 1; }
         }
       `}</style>
-    </>
+    </ViewTransition>
   );
 }

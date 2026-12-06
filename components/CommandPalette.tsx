@@ -1,7 +1,9 @@
 "use client";
 
 import { useState, useEffect, useRef, useCallback } from "react";
+import { m, AnimatePresence, LayoutGroup } from "motion/react";
 import { ALL_PLATFORMS } from "@/lib/platforms";
+import { SPRINGS, DURATIONS } from "@/lib/motion";
 import PlatformLogo from "./PlatformLogo";
 import { Search, X } from "lucide-react";
 
@@ -94,127 +96,161 @@ export default function CommandPalette({
     [cursor, filtered, handleSelect, closeAndReset]
   );
 
-  if (!isOpen) return null;
-
   return (
-    <div
-      className="cmd-backdrop"
-      onClick={closeAndReset}
-      role="dialog"
-      aria-label="Command palette"
-      aria-modal="true"
-    >
-      <div
-        className="cmd-panel"
-        onClick={(e) => e.stopPropagation()}
-        role="listbox"
-        aria-activedescendant={filtered[cursor] ? `cmd-${filtered[cursor].id}` : undefined}
-      >
-        <div className="cmd-input-wrap">
-          <Search size={16} color="var(--text-muted)" aria-hidden="true" />
-          <input
-            ref={inputRef}
-            type="text"
-            className="cmd-input"
-            placeholder="Search platforms or commands…"
-            value={query}
-            onChange={(e) => {
-              setQuery(e.target.value);
-              setCursor(0);
-            }}
-            onKeyDown={handleKeyDown}
-            aria-label="Search command palette"
-          />
-          <button
-            className="btn-icon"
-            onClick={closeAndReset}
-            aria-label="Close command palette"
-            style={{ border: "none", padding: "4px" }}
+    <AnimatePresence>
+      {isOpen && (
+        <m.div
+          key="cmd-backdrop"
+          className="cmd-backdrop"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: DURATIONS.micro }}
+          onClick={closeAndReset}
+          role="dialog"
+          aria-label="Command palette"
+          aria-modal="true"
+        >
+          <m.div
+            key="cmd-panel"
+            className="cmd-panel"
+            initial={{ opacity: 0, y: -8, scale: 0.985 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: -6, scale: 0.985 }}
+            transition={SPRINGS.snappy}
+            onClick={(e) => e.stopPropagation()}
+            role="listbox"
+            aria-activedescendant={filtered[cursor] ? `cmd-${filtered[cursor].id}` : undefined}
           >
-            <X size={14} />
-          </button>
-        </div>
-
-        <div className="cmd-list">
-          {filtered.length === 0 && <p className="cmd-section-title">No results</p>}
-
-          {!query && <p className="cmd-section-title">Commands</p>}
-          {(query
-            ? filtered.filter((i) => i.type === "command")
-            : COMMANDS.map((c) => ({ type: "command" as const, ...c }))
-          ).map((item, idx) => {
-            const globalIdx = filtered.indexOf(item as (typeof filtered)[0]);
-            return (
-              <div
-                key={item.id}
-                id={`cmd-${item.id}`}
-                role="option"
-                aria-selected={globalIdx === cursor}
-                className={`cmd-item ${globalIdx === cursor ? "selected" : ""}`}
-                onClick={() => handleSelect(item.action)}
-                tabIndex={-1}
+            <div className="cmd-input-wrap">
+              <Search size={16} color="var(--text-muted)" aria-hidden="true" />
+              <input
+                ref={inputRef}
+                type="text"
+                className="cmd-input"
+                placeholder="Search platforms or commands…"
+                value={query}
+                onChange={(e) => {
+                  setQuery(e.target.value);
+                  setCursor(0);
+                }}
+                onKeyDown={handleKeyDown}
+                aria-label="Search command palette"
+              />
+              <button
+                className="btn-icon"
+                onClick={closeAndReset}
+                aria-label="Close command palette"
+                style={{ border: "none", padding: "4px" }}
               >
-                <span>{item.label}</span>
-                {idx === 0 && !query && <span className="cmd-shortcut">Enter</span>}
-              </div>
-            );
-          })}
+                <X size={14} />
+              </button>
+            </div>
 
-          {!query && <p className="cmd-section-title">Platforms</p>}
-          {(query
-            ? filtered.filter((i) => i.type === "platform")
-            : platforms.map((p) => ({
-                type: "platform" as const,
-                id: p,
-                label: p,
-                action: `platform:${p}`,
-              }))
-          ).map((item) => {
-            const globalIdx = filtered.indexOf(item as (typeof filtered)[0]);
-            const isActive = selectedPlatforms.includes(item.label);
-            return (
-              <div
-                key={item.id}
-                id={`cmd-${item.id}`}
-                role="option"
-                aria-selected={globalIdx === cursor}
-                className={`cmd-item ${globalIdx === cursor ? "selected" : ""}`}
-                onClick={() => handleSelect(item.action)}
-                tabIndex={-1}
-              >
-                <PlatformLogo platform={item.label} size={28} />
-                <span>{item.label}</span>
-                {isActive && (
-                  <span className="cmd-shortcut" style={{ color: "var(--amber)" }}>
-                    ✓ active
-                  </span>
-                )}
-              </div>
-            );
-          })}
-        </div>
+            <LayoutGroup id="cmd-palette-items">
+              <div className="cmd-list">
+                {filtered.length === 0 && <p className="cmd-section-title">No results</p>}
 
-        <div className="flex items-center gap-4 px-4 py-2.5 border-hairline-t">
-          <span className="mono-sm text-[var(--text-muted)]">
-            <kbd className="bg-[var(--bg-overlay)] px-1.5 py-0.5 rounded text-[10px] border border-[var(--border)] mr-1">
-              ↑↓
-            </kbd>
-            navigate
-          </span>
-          <span className="mono-sm text-[var(--text-muted)]">
-            <kbd className="bg-[var(--bg-overlay)] px-1.5 py-0.5 rounded text-[10px] border border-[var(--border)] mr-1">
-              ↵
-            </kbd>
-            select
-          </span>
-          <span className="mono-sm text-[var(--text-muted)]">
-            <kbd className="bg-[var(--bg-overlay)] px-1.5 py-0.5 rounded text-[10px] border border-[var(--border)] mr-1">
-              Esc
-            </kbd>
-            close
-          </span>
-        </div>
-      </div>
-    </div>
+                {!query && <p className="cmd-section-title">Commands</p>}
+                {(query
+                  ? filtered.filter((i) => i.type === "command")
+                  : COMMANDS.map((c) => ({ type: "command" as const, ...c }))
+                ).map((item, idx) => {
+                  const globalIdx = filtered.indexOf(item as (typeof filtered)[0]);
+                  const selected = globalIdx === cursor;
+                  return (
+                    <div
+                      key={item.id}
+                      id={`cmd-${item.id}`}
+                      role="option"
+                      aria-selected={selected}
+                      className={`cmd-item relative ${selected ? "selected" : ""}`}
+                      onMouseEnter={() => setCursor(globalIdx)}
+                      onClick={() => handleSelect(item.action)}
+                      tabIndex={-1}
+                    >
+                      {selected && (
+                        <m.span
+                          layoutId="cmd-active-pill"
+                          transition={SPRINGS.snappy}
+                          aria-hidden="true"
+                          className="cmd-active-highlight"
+                        />
+                      )}
+                      <span className="relative z-10">{item.label}</span>
+                      {idx === 0 && !query && <span className="cmd-shortcut relative z-10">Enter</span>}
+                    </div>
+                  );
+                })}
+
+                {!query && <p className="cmd-section-title">Platforms</p>}
+                {(query
+                  ? filtered.filter((i) => i.type === "platform")
+                  : platforms.map((p) => ({
+                      type: "platform" as const,
+                      id: p,
+                      label: p,
+                      action: `platform:${p}`,
+                    }))
+                ).map((item) => {
+                  const globalIdx = filtered.indexOf(item as (typeof filtered)[0]);
+                  const isActive = selectedPlatforms.includes(item.label);
+                  const selected = globalIdx === cursor;
+                  return (
+                    <div
+                      key={item.id}
+                      id={`cmd-${item.id}`}
+                      role="option"
+                      aria-selected={selected}
+                      className={`cmd-item relative ${selected ? "selected" : ""}`}
+                      onMouseEnter={() => setCursor(globalIdx)}
+                      onClick={() => handleSelect(item.action)}
+                      tabIndex={-1}
+                    >
+                      {selected && (
+                        <m.span
+                          layoutId="cmd-active-pill"
+                          transition={SPRINGS.snappy}
+                          aria-hidden="true"
+                          className="cmd-active-highlight"
+                        />
+                      )}
+                      <PlatformLogo platform={item.label} size={28} />
+                      <span className="relative z-10">{item.label}</span>
+                      {isActive && (
+                        <span className="cmd-shortcut relative z-10" style={{ color: "var(--amber)" }}>
+                          ✓ active
+                        </span>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </LayoutGroup>
+
+            <div className="flex items-center gap-4 px-4 py-2.5 border-hairline-t">
+              <span className="mono-sm text-[var(--text-muted)]">
+                <kbd className="bg-[var(--bg-overlay)] px-1.5 py-0.5 rounded text-[10px] border border-[var(--border)] mr-1">
+                  ↑↓
+                </kbd>
+                navigate
+              </span>
+              <span className="mono-sm text-[var(--text-muted)]">
+                <kbd className="bg-[var(--bg-overlay)] px-1.5 py-0.5 rounded text-[10px] border border-[var(--border)] mr-1">
+                  ↵
+                </kbd>
+                select
+              </span>
+              <span className="mono-sm text-[var(--text-muted)]">
+                <kbd className="bg-[var(--bg-overlay)] px-1.5 py-0.5 rounded text-[10px] border border-[var(--border)] mr-1">
+                  Esc
+                </kbd>
+                close
+              </span>
+            </div>
+          </m.div>
+        </m.div>
+      )}
+    </AnimatePresence>
   );
 }

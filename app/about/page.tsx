@@ -122,7 +122,8 @@ export default function AboutPage() {
         <div style={{ marginTop: 40, paddingTop: 24, borderTop: "1px solid var(--border)" }}>
           <Link
             href="/"
-            className="btn-magnetic"
+            transitionTypes={["nav-back"]}
+            className="btn-primary"
             style={{ display: "inline-flex", alignItems: "center", gap: 6 }}
           >
             ← Back to contests

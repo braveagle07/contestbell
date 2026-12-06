@@ -140,7 +140,7 @@ export function ErrorState({ message, onRetry }: { message: string; onRetry: () 
           {message}
         </p>
       </div>
-      <button className="btn-magnetic" onClick={onRetry}>
+      <button className="btn-primary" onClick={onRetry}>
         <RefreshCw size={13} />
         Retry
       </button>

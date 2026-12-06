@@ -8,6 +8,7 @@ import "@fontsource/jetbrains-mono/400.css";
 import "@fontsource/jetbrains-mono/500.css";
 import "@fontsource/jetbrains-mono/600.css";
 import "./globals.css";
+import MotionProvider from "@/components/MotionProvider";
 
 export const metadata: Metadata = {
   metadataBase: new URL("https://contestbell.vercel.app"),
@@ -75,7 +76,9 @@ export default function RootLayout({
         <link rel="icon" type="image/svg+xml" href="/logos/brand/favicon.svg" />
         <link rel="icon" type="image/png" sizes="192x192" href="/logos/brand/icon-192.png" />
       </head>
-      <body>{children}</body>
+      <body>
+        <MotionProvider>{children}</MotionProvider>
+      </body>
     </html>
   );
 }

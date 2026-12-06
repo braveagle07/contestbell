@@ -1,19 +1,24 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
+import { m, LayoutGroup } from "motion/react";
 import { Contest, ContestSection } from "@/app/types";
+import { SPRINGS } from "@/lib/motion";
 import { TimetableRow, MobileCard } from "./ContestCard";
 
 const SECTION_META: Record<
   ContestSection,
   { label: string; emptyText: string }
 > = {
-  live:       { label: "Live Now",  emptyText: "Nothing live right now. Grind some problems." },
-  today:      { label: "Today",     emptyText: "Clear calendar today — go warm up on old problems." },
-  tomorrow:   { label: "Tomorrow",  emptyText: "Nothing tomorrow. Still, check back." },
-  "this-week":    { label: "This Week",    emptyText: "Quiet week ahead. Perfect for upsolving." },
-  later:          { label: "Later",        emptyText: "Nothing scheduled further out yet." },
-  "long-running": { label: "Long-running", emptyText: "No long-running contests active or scheduled." },
+  live: { label: "Live Now", emptyText: "Nothing live right now. Grind some problems." },
+  today: { label: "Today", emptyText: "Clear calendar today — go warm up on old problems." },
+  tomorrow: { label: "Tomorrow", emptyText: "Nothing tomorrow. Still, check back." },
+  "this-week": { label: "This Week", emptyText: "Quiet week ahead. Perfect for upsolving." },
+  later: { label: "Later", emptyText: "Nothing scheduled further out yet." },
+  "long-running": {
+    label: "Long-running",
+    emptyText: "No long-running contests active or scheduled.",
+  },
 };
 
 interface ContestSectionProps {
@@ -22,72 +27,78 @@ interface ContestSectionProps {
   tz: string;
   notifScheduled: Set<string>;
   onScheduleNotif: (c: Contest) => void;
-  goingSet: Set<string>;
-  attendedSet: Set<string>;
-  onToggleGoing: (c: Contest) => void;
-  onMarkAttended: (c: Contest) => void;
+  mutedSet?: Set<string>;
+  onToggleMute?: (c: Contest) => void;
+  highlightedContestId?: string | null;
+  onHoverContest?: (id: string | null) => void;
   onContestMode: (c: Contest) => void;
 }
 
 export default function ContestSectionComponent({
-  section, contests, tz, notifScheduled, onScheduleNotif,
-  goingSet, attendedSet, onToggleGoing, onMarkAttended, onContestMode,
+  section,
+  contests,
+  tz,
+  notifScheduled,
+  onScheduleNotif,
+  mutedSet,
+  onToggleMute,
+  highlightedContestId,
+  onHoverContest,
+  onContestMode,
 }: ContestSectionProps) {
   const meta = SECTION_META[section];
   const sectionRef = useRef<HTMLElement>(null);
+  const [hasEntered, setHasEntered] = useState(false);
 
-  // Scroll-reveal with IntersectionObserver + stagger
+  // One-shot masked section reveal (never replays once triggered)
   useEffect(() => {
+    if (hasEntered) return;
     const el = sectionRef.current;
     if (!el) return;
-    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    if (reducedMotion) return;
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      const t = setTimeout(() => setHasEntered(true), 0);
+      return () => clearTimeout(t);
+    }
 
-    const children = Array.from(el.querySelectorAll(".reveal"));
     const observer = new IntersectionObserver(
       (entries) => {
-        entries.forEach((entry) => {
-          if (entry.isIntersecting) {
-            const target = entry.target as HTMLElement;
-            const idx = children.indexOf(target);
-            target.style.transitionDelay = `${idx * 40}ms`;
-            target.classList.add("visible");
-            observer.unobserve(target);
-          }
-        });
+        if (entries.some((e) => e.isIntersecting)) {
+          setHasEntered(true);
+          observer.disconnect();
+        }
       },
-      { threshold: 0.05 }
+      { threshold: 0.04 }
     );
-    children.forEach((c) => observer.observe(c));
+    observer.observe(el);
     return () => observer.disconnect();
-  }, [contests]);
+  }, [hasEntered]);
 
   return (
     <section
       ref={sectionRef}
       id={`section-${section}`}
       aria-labelledby={`section-label-${section}`}
+      className={hasEntered ? "section-entered" : ""}
     >
-      {/* Section header */}
-      <div className="section-header reveal">
-        {section === "live" && (
-          <span className="live-dot mr-1" aria-hidden="true" />
-        )}
-        <h2
-          id={`section-label-${section}`}
-          className="section-label"
-        >
+      {/* Section header with masked editorial text rise */}
+      <div className="section-header section-reveal-mask">
+        {section === "live" && <span className="live-dot mr-1" aria-hidden="true" />}
+        <h2 id={`section-label-${section}`} className="section-label">
           {meta.label}
         </h2>
         {contests.length > 0 && (
-          <span className="section-count" aria-label={`${contests.length} contests`}>
+          <span className="section-count" title={`${contests.length} contests`}>
             {contests.length}
           </span>
         )}
         {section === "live" && contests.length > 0 && (
           <span
             className="ml-auto mono-sm"
-            style={{ color: "var(--live-text)", fontFamily: "var(--font-mono)", fontSize: "0.7rem" }}
+            style={{
+              color: "var(--live-text)",
+              fontFamily: "var(--font-mono)",
+              fontSize: "0.7rem",
+            }}
             role="status"
           >
             Go go go!
@@ -95,71 +106,73 @@ export default function ContestSectionComponent({
         )}
       </div>
 
-      <div className="amber-rule reveal" />
+      <div className="amber-rule" />
 
       {/* Timetable header — desktop only */}
       {contests.length > 0 && (
-        <div className="timetable-header timetable-view reveal" aria-hidden="true">
-          <div className="th-cell">Contest</div>
-          <div className="th-cell">Start</div>
-          <div className="th-cell">Countdown</div>
-          <div className="th-cell">Duration</div>
-          <div className="th-cell" style={{ textAlign: "right" }}>Actions</div>
+        <div
+          className="timetable-header timetable-view"
+          style={{
+            display: undefined,
+            gridTemplateColumns: "3fr 2fr 2fr 1fr auto",
+            padding: "8px 0",
+            fontSize: "0.6875rem",
+            fontFamily: "var(--font-mono)",
+            color: "var(--text-muted)",
+            textTransform: "uppercase",
+            letterSpacing: "0.08em",
+          }}
+        >
+          <span>Contest</span>
+          <span style={{ padding: "0 16px" }}>Start</span>
+          <span style={{ padding: "0 16px" }}>Countdown</span>
+          <span style={{ padding: "0 16px" }}>Duration</span>
+          <span style={{ padding: "0 4px" }}>Actions</span>
         </div>
       )}
 
-      {/* Contest list */}
       {contests.length === 0 ? (
-        <p
-          className="reveal mono-sm py-6"
-          style={{ color: "var(--text-muted)", fontFamily: "var(--font-mono)" }}
-        >
-          {meta.emptyText}
-        </p>
+        <div className="empty-state">{meta.emptyText}</div>
       ) : (
-        <>
-          {/* Desktop timetable */}
-          <div
-            className="timetable-view"
-            role="table"
-            aria-label={`${meta.label} contests`}
-          >
+        <LayoutGroup id={`section-group-${section}`}>
+          {/* Desktop rows with smooth layout transitions when filters reorder items */}
+          <div className="timetable-view" role="table" aria-label={`${meta.label} contests`}>
             {contests.map((c) => (
-              <div key={c.id} className="reveal" role="rowgroup">
+              <m.div key={c.id} layout="position" transition={SPRINGS.snappy}>
                 <TimetableRow
                   contest={c}
                   tz={tz}
                   notifScheduled={notifScheduled}
                   onScheduleNotif={onScheduleNotif}
-                  going={goingSet.has(c.id)}
-                  attended={attendedSet.has(c.id)}
-                  onToggleGoing={onToggleGoing}
-                  onMarkAttended={onMarkAttended}
+                  isMuted={mutedSet?.has(c.id) ?? false}
+                  onToggleMute={onToggleMute}
+                  highlightedContestId={highlightedContestId}
+                  onHoverContest={onHoverContest}
                   onContestMode={onContestMode}
                 />
-              </div>
+              </m.div>
             ))}
           </div>
 
           {/* Mobile cards */}
-          <div className="mobile-view space-y-3 pt-3">
+          <div className="mobile-view space-y-2.5 pt-2">
             {contests.map((c) => (
-              <div key={c.id} className="reveal">
+              <m.div key={c.id} layout="position" transition={SPRINGS.snappy}>
                 <MobileCard
                   contest={c}
                   tz={tz}
                   notifScheduled={notifScheduled}
                   onScheduleNotif={onScheduleNotif}
-                  going={goingSet.has(c.id)}
-                  attended={attendedSet.has(c.id)}
-                  onToggleGoing={onToggleGoing}
-                  onMarkAttended={onMarkAttended}
+                  isMuted={mutedSet?.has(c.id) ?? false}
+                  onToggleMute={onToggleMute}
+                  highlightedContestId={highlightedContestId}
+                  onHoverContest={onHoverContest}
                   onContestMode={onContestMode}
                 />
-              </div>
+              </m.div>
             ))}
           </div>
-        </>
+        </LayoutGroup>
       )}
     </section>
   );

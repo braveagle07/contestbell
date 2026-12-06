@@ -1,7 +1,18 @@
 "use client";
 
-import { useEffect, useRef, useCallback } from "react";
+import { ViewTransition, useEffect, useRef, useState } from "react";
+import Link from "next/link";
+import {
+  CalendarPlus,
+  Download,
+  ExternalLink,
+  Maximize2,
+  MoreHorizontal,
+  Volume2,
+  VolumeX,
+} from "lucide-react";
 import { Contest } from "@/app/types";
+import { contestToSlug } from "@/lib/contest-slug";
 import {
   categorizeContest,
   isStartingSoon,
@@ -14,18 +25,120 @@ import {
 import { useNow } from "@/lib/now";
 import PlatformLogo from "./PlatformLogo";
 import CountdownDisplay from "./CountdownDisplay";
-import { CalendarPlus, Download, Bell, BellOff, ExternalLink, Check, Flag, Maximize2 } from "lucide-react";
+import ReminderControl from "./ReminderControl";
 
-interface ContestCardProps {
+export interface ContestCardProps {
   contest: Contest;
   tz: string;
   notifScheduled: Set<string>;
   onScheduleNotif: (c: Contest) => void;
-  going: boolean;
-  attended: boolean;
-  onToggleGoing: (c: Contest) => void;
-  onMarkAttended: (c: Contest) => void;
+  isMuted?: boolean;
+  onToggleMute?: (c: Contest) => void;
+  highlightedContestId?: string | null;
+  onHoverContest?: (id: string | null) => void;
   onContestMode: (c: Contest) => void;
+}
+
+function RowOverflowMenu({
+  contest,
+  isMuted,
+  onToggleMute,
+}: {
+  contest: Contest;
+  isMuted?: boolean;
+  onToggleMute?: (c: Contest) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const wrapRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const onPointerDown = (e: PointerEvent) => {
+      if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) {
+        setOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpen(false);
+    };
+    document.addEventListener("pointerdown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [open]);
+
+  return (
+    <div
+      ref={wrapRef}
+      className="relative"
+      onClick={(e) => e.stopPropagation()}
+    >
+      <button
+        type="button"
+        className="btn-icon"
+        onClick={() => setOpen((v) => !v)}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-label={`More actions for ${contest.name}`}
+        title="More actions"
+      >
+        <MoreHorizontal size={13} />
+      </button>
+
+      {open && (
+        <div
+          role="menu"
+          aria-label={`Extra actions for ${contest.name}`}
+          className="row-overflow-menu"
+        >
+          <button
+            type="button"
+            role="menuitem"
+            className="row-overflow-item"
+            onClick={() => {
+              window.open(googleCalendarUrl(contest), "_blank", "noopener");
+              setOpen(false);
+            }}
+          >
+            <CalendarPlus size={13} aria-hidden="true" />
+            <span>Add to Calendar</span>
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            className="row-overflow-item"
+            onClick={() => {
+              downloadICS(contest);
+              setOpen(false);
+            }}
+          >
+            <Download size={13} aria-hidden="true" />
+            <span>Download .ics</span>
+          </button>
+          {onToggleMute && (
+            <button
+              type="button"
+              role="menuitem"
+              className="row-overflow-item"
+              onClick={() => {
+                onToggleMute(contest);
+                setOpen(false);
+              }}
+            >
+              {isMuted ? (
+                <Volume2 size={13} aria-hidden="true" />
+              ) : (
+                <VolumeX size={13} aria-hidden="true" />
+              )}
+              <span>{isMuted ? "Unmute contest" : "Mute contest"}</span>
+            </button>
+          )}
+        </div>
+      )}
+    </div>
+  );
 }
 
 // ─── Desktop timetable row ─────────────────────────────────────────────────────
@@ -34,13 +147,12 @@ export function TimetableRow({
   tz,
   notifScheduled,
   onScheduleNotif,
-  going,
-  attended,
-  onToggleGoing,
-  onMarkAttended,
+  isMuted = false,
+  onToggleMute,
+  highlightedContestId,
+  onHoverContest,
   onContestMode,
 }: ContestCardProps) {
-  const rowRef = useRef<HTMLDivElement>(null);
   const nowMs = useNow();
   const effectiveNow = nowMs ?? contest.startMs - 1;
   const startMs = contest.startMs ?? Date.parse(contest.startTime);
@@ -49,48 +161,45 @@ export function TimetableRow({
   const section = categorizeContest(contest, tz, effectiveNow);
   const soon = nowMs !== null && isStartingSoon(contest, effectiveNow);
   const isLive = nowMs !== null && effectiveNow >= startMs && effectiveNow < endMs;
-  const isOver = nowMs !== null && effectiveNow >= endMs;
   const isEstimated = contest.confidence === "estimated";
+  const isHighlighted = highlightedContestId === contest.id;
+  const slug = contestToSlug(contest);
 
-  // Cursor spotlight
-  useEffect(() => {
-    const row = rowRef.current;
-    if (!row) return;
-    const mq = window.matchMedia("(hover: hover) and (pointer: fine)");
-    if (!mq.matches) return;
-    const handler = (e: MouseEvent) => {
-      const rect = row.getBoundingClientRect();
-      row.style.setProperty("--mx", String(e.clientX - rect.left));
-      row.style.setProperty("--my", String(e.clientY - rect.top));
-    };
-    row.addEventListener("mousemove", handler, { passive: true });
-    return () => row.removeEventListener("mousemove", handler);
-  }, []);
-
-  const stateClass = isLive ? "state-live" : soon && section !== "long-running" ? "state-soon" : "";
+  const stateClass = isLive
+    ? "state-live"
+    : soon && section !== "long-running"
+    ? "state-soon"
+    : "";
 
   return (
-    <div ref={rowRef} className={`contest-row ${stateClass}`} role="row">
-      {/* Name + platform */}
+    <div
+      className={`contest-row ${stateClass} ${isHighlighted ? "is-ribbon-linked" : ""} ${
+        isMuted ? "is-muted" : ""
+      }`}
+      data-contest-id={contest.id}
+      role="row"
+      onMouseEnter={() => onHoverContest?.(contest.id)}
+      onMouseLeave={() => onHoverContest?.(null)}
+    >
+      {/* Name + platform + stretched Link to /contests/[slug] */}
       <div className="row-name px-0 py-1" role="cell">
         <PlatformLogo platform={contest.platform} size={28} />
-        <div className="min-w-0">
-          <span className="row-platform block" style={{ marginBottom: 1 }}>
-            {contest.platform}
-            {isEstimated && (
-              <span className="badge-estimated ml-2">EST.</span>
-            )}
-          </span>
-          <a
-            href={contest.url}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="row-contest-name hover:text-[var(--amber)] transition-colors"
-            title={contest.name}
-          >
-            {contest.name}
-          </a>
-        </div>
+        <ViewTransition name={`contest-${slug}`} share="morph" default="none">
+          <div className="min-w-0">
+            <span className="row-platform block" style={{ marginBottom: 1 }}>
+              {contest.platform}
+              {isEstimated && <span className="badge-estimated ml-2">EST.</span>}
+            </span>
+            <Link
+              href={`/contests/${slug}`}
+              transitionTypes={["nav-forward"]}
+              className="row-contest-name contest-row-link"
+              title={contest.name}
+            >
+              {contest.name}
+            </Link>
+          </div>
+        </ViewTransition>
       </div>
 
       {/* Start time */}
@@ -106,7 +215,11 @@ export function TimetableRow({
         {isLive ? (
           <span className="flex items-center gap-2">
             <span className="live-dot" aria-hidden="true" />
-            <CountdownDisplay targetMs={endMs} className="text-[var(--live-text)] text-sm" urgent={false} />
+            <CountdownDisplay
+              targetMs={endMs}
+              className="text-[var(--live-text)] text-sm"
+              urgent={false}
+            />
             <span className="text-[10px] text-[var(--live-text)]">left</span>
           </span>
         ) : (
@@ -119,76 +232,45 @@ export function TimetableRow({
         {formatDuration(contest.durationSec)}
       </div>
 
-      {/* Actions */}
-      <div className="row-actions" role="cell">
-        {/* Contest mode */}
+      {/* 3 clean actions (Focus, Remind, Open) + "..." overflow menu, raised above stretched link */}
+      <div className="row-actions contest-row-actions" role="cell">
         <button
+          type="button"
           className="btn-icon"
-          onClick={() => onContestMode(contest)}
-          aria-label={`Contest mode for ${contest.name}`}
-          title="Contest mode"
+          onClick={(e) => {
+            e.stopPropagation();
+            onContestMode(contest);
+          }}
+          aria-label={`Focus mode for ${contest.name}`}
+          title="Focus mode"
         >
           <Maximize2 size={13} />
         </button>
 
-        {/* Going / Attended */}
-        {isOver ? (
-          <button
-            className="btn-icon"
-            onClick={() => onMarkAttended(contest)}
-            aria-label={attended ? "Marked as attended" : "Mark as attended"}
-            title={attended ? "Attended ✓" : "I attended"}
-            style={attended ? { color: "var(--amber)", borderColor: "var(--amber)" } : {}}
-          >
-            <Check size={13} />
-          </button>
-        ) : (
-          <button
-            className="btn-icon"
-            onClick={() => onToggleGoing(contest)}
-            aria-label={going ? "Remove 'going'" : "Mark as going"}
-            title={going ? "Going ✓" : "Going?"}
-            style={going ? { color: "var(--live-text)", borderColor: "var(--live-border)" } : {}}
-          >
-            <Flag size={13} />
-          </button>
-        )}
+        <ReminderControl
+          contest={contest}
+          isScheduled={notifScheduled.has(contest.id)}
+          onScheduleNotif={onScheduleNotif}
+          variant="icon"
+        />
 
         <a
           href={contest.url}
           target="_blank"
           rel="noopener noreferrer"
+          onClick={(e) => e.stopPropagation()}
           className="btn-icon"
           aria-label={`Open ${contest.name} on ${contest.platform}`}
-          title="Open contest"
+          title={`Open on ${contest.platform}`}
         >
           <ExternalLink size={13} />
         </a>
-        <button
-          className="btn-icon"
-          onClick={() => window.open(googleCalendarUrl(contest), "_blank", "noopener")}
-          aria-label={`Add ${contest.name} to Google Calendar`}
-          title="Add to Google Calendar"
-        >
-          <CalendarPlus size={13} />
-        </button>
-        <button
-          className="btn-icon"
-          onClick={() => downloadICS(contest)}
-          aria-label={`Download .ics for ${contest.name}`}
-          title="Download .ics"
-        >
-          <Download size={13} />
-        </button>
-        <button
-          className="btn-icon"
-          onClick={() => onScheduleNotif(contest)}
-          aria-label={notifScheduled.has(contest.id) ? "Notification scheduled" : "Set browser notification"}
-          title={notifScheduled.has(contest.id) ? "Notification scheduled" : "Set notification"}
-          style={notifScheduled.has(contest.id) ? { color: "var(--amber)", borderColor: "var(--amber)" } : {}}
-        >
-          {notifScheduled.has(contest.id) ? <Bell size={13} /> : <BellOff size={13} />}
-        </button>
+
+        <RowOverflowMenu
+          contest={contest}
+          isMuted={isMuted}
+          onToggleMute={onToggleMute}
+        />
       </div>
     </div>
   );
@@ -200,10 +282,10 @@ export function MobileCard({
   tz,
   notifScheduled,
   onScheduleNotif,
-  going,
-  attended,
-  onToggleGoing,
-  onMarkAttended,
+  isMuted = false,
+  onToggleMute,
+  highlightedContestId,
+  onHoverContest,
   onContestMode,
 }: ContestCardProps) {
   const nowMs = useNow();
@@ -214,16 +296,25 @@ export function MobileCard({
   const section = categorizeContest(contest, tz, effectiveNow);
   const soon = nowMs !== null && isStartingSoon(contest, effectiveNow);
   const isLive = nowMs !== null && effectiveNow >= startMs && effectiveNow < endMs;
-  const isOver = nowMs !== null && effectiveNow >= endMs;
   const isEstimated = contest.confidence === "estimated";
+  const isHighlighted = highlightedContestId === contest.id;
+  const slug = contestToSlug(contest);
 
-  const stateClass = isLive ? "state-live" : soon && section !== "long-running" ? "state-soon" : "";
-
-  const handleToggleGoing = useCallback(() => onToggleGoing(contest), [onToggleGoing, contest]);
-  const handleMarkAttended = useCallback(() => onMarkAttended(contest), [onMarkAttended, contest]);
+  const stateClass = isLive
+    ? "state-live"
+    : soon && section !== "long-running"
+    ? "state-soon"
+    : "";
 
   return (
-    <div className={`contest-card-mobile ${stateClass}`}>
+    <div
+      className={`contest-card-mobile ${stateClass} ${isHighlighted ? "is-ribbon-linked" : ""} ${
+        isMuted ? "is-muted" : ""
+      }`}
+      data-contest-id={contest.id}
+      onMouseEnter={() => onHoverContest?.(contest.id)}
+      onMouseLeave={() => onHoverContest?.(null)}
+    >
       {/* Header row */}
       <div className="flex items-center gap-2 mb-2">
         <PlatformLogo platform={contest.platform} size={28} />
@@ -232,24 +323,27 @@ export function MobileCard({
         {isLive && (
           <span className="flex items-center gap-1.5 ml-auto">
             <span className="live-dot" aria-hidden="true" />
-            <span className="text-[var(--live-text)] text-xs font-mono font-semibold">LIVE</span>
+            <span className="text-[var(--live-text)] text-xs font-mono font-semibold">
+              LIVE
+            </span>
           </span>
         )}
         {soon && !isLive && (
-          <span className="ml-auto text-[var(--text-amber)] text-[11px] font-mono font-semibold">SOON</span>
+          <span className="ml-auto text-[var(--text-amber)] text-[11px] font-mono font-semibold">
+            SOON
+          </span>
         )}
       </div>
 
-      {/* Contest name */}
-      <a
-        href={contest.url}
-        target="_blank"
-        rel="noopener noreferrer"
-        className="block text-sm font-semibold text-[var(--text-primary)] hover:text-[var(--amber)] transition-colors mb-2 leading-snug font-heading"
+      {/* Stretched link to /contests/[slug] */}
+      <Link
+        href={`/contests/${slug}`}
+        transitionTypes={["nav-forward"]}
+        className="contest-row-link block text-sm font-semibold text-[var(--text-primary)] mb-2 leading-snug font-heading"
         style={{ fontFamily: "var(--font-heading)" }}
       >
         {contest.name}
-      </a>
+      </Link>
 
       {/* Time + countdown row */}
       <div className="flex items-center justify-between gap-2 mb-3">
@@ -281,97 +375,48 @@ export function MobileCard({
         </span>
       </div>
 
-      {/* Actions */}
-      <div className="flex items-center gap-2 flex-wrap">
+      {/* 3 clean actions + "..." overflow raised above stretched link */}
+      <div className="contest-row-actions flex items-center gap-2 flex-wrap">
         <button
-          className="btn-magnetic text-xs px-3 py-1.5"
+          type="button"
+          className="btn-primary text-xs px-3 py-1.5"
           style={{ minHeight: 32 }}
-          onClick={() => onContestMode(contest)}
-          aria-label="Contest mode"
+          onClick={(e) => {
+            e.stopPropagation();
+            onContestMode(contest);
+          }}
+          aria-label={`Focus mode for ${contest.name}`}
         >
           <Maximize2 size={12} />
           Focus
         </button>
+
+        <ReminderControl
+          contest={contest}
+          isScheduled={notifScheduled.has(contest.id)}
+          onScheduleNotif={onScheduleNotif}
+          variant="icon"
+        />
+
         <a
           href={contest.url}
           target="_blank"
           rel="noopener noreferrer"
-          className="btn-ghost text-xs px-2.5 py-1.5 touch-target"
-          style={{ minHeight: 32 }}
-          aria-label={`Open ${contest.name}`}
+          onClick={(e) => e.stopPropagation()}
+          className="btn-icon touch-target"
+          style={{ minHeight: 32, minWidth: 32 }}
+          aria-label={`Open ${contest.name} on ${contest.platform}`}
+          title={`Open on ${contest.platform}`}
         >
           <ExternalLink size={12} />
-          Open
         </a>
-        <button
-          className="btn-ghost text-xs px-2.5 py-1.5 touch-target"
-          onClick={() => window.open(googleCalendarUrl(contest), "_blank", "noopener")}
-          aria-label="Add to Google Calendar"
-          style={{ minHeight: 32 }}
-        >
-          <CalendarPlus size={12} />
-          Cal
-        </button>
-        <button
-          className="btn-ghost text-xs px-2.5 py-1.5 touch-target"
-          onClick={() => downloadICS(contest)}
-          aria-label="Download .ics"
-          style={{ minHeight: 32 }}
-        >
-          <Download size={12} />
-          .ics
-        </button>
 
-        {/* Going / Attended */}
-        {isOver ? (
-          <button
-            className="btn-icon touch-target"
-            onClick={handleMarkAttended}
-            aria-label={attended ? "Attended" : "Mark as attended"}
-            style={{
-              minHeight: 32,
-              ...(attended ? { color: "var(--amber)", borderColor: "var(--amber)" } : {}),
-            }}
-          >
-            <Check size={14} />
-          </button>
-        ) : (
-          <button
-            className="btn-icon touch-target"
-            onClick={handleToggleGoing}
-            aria-label={going ? "Remove going" : "I'm going"}
-            style={{
-              minHeight: 32,
-              ...(going ? { color: "var(--live-text)", borderColor: "var(--live-border)" } : {}),
-            }}
-          >
-            <Flag size={14} />
-          </button>
-        )}
-
-        <button
-          className="btn-icon ml-auto touch-target"
-          onClick={() => onScheduleNotif(contest)}
-          aria-label={notifScheduled.has(contest.id) ? "Notification scheduled" : "Set notification"}
-          style={notifScheduled.has(contest.id) ? { color: "var(--amber)", borderColor: "var(--amber)" } : {}}
-        >
-          {notifScheduled.has(contest.id) ? <Bell size={14} /> : <BellOff size={14} />}
-        </button>
+        <RowOverflowMenu
+          contest={contest}
+          isMuted={isMuted}
+          onToggleMute={onToggleMute}
+        />
       </div>
     </div>
-  );
-}
-
-// ─── Exported: both views ─────────────────────────────────────────────────────
-export default function ContestCard(props: ContestCardProps) {
-  return (
-    <>
-      <div className="timetable-view">
-        <TimetableRow {...props} />
-      </div>
-      <div className="mobile-view">
-        <MobileCard {...props} />
-      </div>
-    </>
   );
 }
