@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="10 6 140 96" width="140" height="96" role="img" aria-label="ContestBell">
+  <path d="M30 36 C22 36 22 40 22 46 V54 C22 58 18 60 14 60 C18 60 22 62 22 66 V74 C22 80 22 84 30 84" fill="none" stroke="#14171F" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M130 36 C138 36 138 40 138 46 V54 C138 58 142 60 146 60 C142 60 138 62 138 66 V74 C138 80 138 84 130 84" fill="none" stroke="#14171F" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="80" cy="13" r="4" fill="#B86E00"/>
+  <path d="M80 18 C61 18 50 32 50 50 V68 L42 80 H118 L110 68 V50 C110 32 99 18 80 18 Z" fill="#B86E00"/>
+  <circle cx="80" cy="92" r="7" fill="#B86E00"/>
+</svg>
