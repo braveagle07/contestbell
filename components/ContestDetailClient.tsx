@@ -30,7 +30,7 @@ import {
   findContestBySlug,
 } from "@/lib/contest-slug";
 import { calibrateServerClock, useNow } from "@/lib/now";
-import { PREFS_CHANGE_EVENT, localPrefs } from "@/lib/prefs";
+import { PREFS_CHANGE_EVENT, canNotifyContest, localPrefs } from "@/lib/prefs";
 import { computeTension } from "@/lib/motion";
 import {
   detectTimezone,
@@ -185,6 +185,7 @@ export default function ContestDetailClient({
 
   const handleScheduleNotif = useCallback(
     async (contest: Contest) => {
+      if (!canNotifyContest(contest)) return;
       if (typeof window === "undefined" || !("Notification" in window)) {
         localPrefs.toggleReminder(contest.id);
         return;
@@ -419,22 +420,26 @@ export default function ContestDetailClient({
                     targetMs={isLive ? resolvedContest.endMs : resolvedContest.startMs}
                     className="text-3xl sm:text-4xl font-semibold"
                     urgent={isLive ? false : undefined}
-                    showRing
-                    ringSize={26}
                   />
                 </div>
 
                 {/* Action buttons */}
                 <div className="flex flex-wrap gap-3 items-center">
-                  <a
-                    href={resolvedContest.url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="btn-primary"
-                  >
-                    <ExternalLink size={14} aria-hidden="true" />
-                    <span>Open on {resolvedContest.platform}</span>
-                  </a>
+                  {resolvedContest.url ? (
+                    <a
+                      href={resolvedContest.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="btn-primary"
+                    >
+                      <ExternalLink size={14} aria-hidden="true" />
+                      <span>Open on {resolvedContest.platform}</span>
+                    </a>
+                  ) : (
+                    <span className="btn-ghost opacity-60 cursor-not-allowed">
+                      Link unavailable
+                    </span>
+                  )}
 
                   <button
                     type="button"

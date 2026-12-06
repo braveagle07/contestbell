@@ -2,9 +2,11 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   FALLBACK_CODECHEF_STARTERS_ANCHOR,
+  FALLBACK_LEETCODE_BIWEEKLY_ANCHOR,
   FALLBACK_LEETCODE_WEEKLY_ANCHOR,
   WEEK_MS,
   generateEstimatedContests,
+  isVerifiedDirectUrl,
   mergeAndDedupeContests,
   normalizeAggregatorContest,
   normalizeCodeforcesContest,
@@ -17,10 +19,12 @@ test("fallback anchors extrapolate whole weeks accurately and never fabricate de
   const estimates = generateEstimatedContests([], nowMs, 2);
 
   const cc = estimates.filter((c) => c.platform === "CodeChef");
-  const lc = estimates.filter((c) => c.platform === "LeetCode");
+  const lcWeekly = estimates.filter((c) => c.platform === "LeetCode" && !/biweekly/i.test(c.name));
+  const lcBiweekly = estimates.filter((c) => c.platform === "LeetCode" && /biweekly/i.test(c.name));
 
   assert.equal(cc.length, 2);
-  assert.equal(lc.length, 2);
+  assert.equal(lcWeekly.length, 2);
+  assert.equal(lcBiweekly.length, 1);
 
   // Wed 9 Dec 2026 14:30 UTC (20:00 IST) is 68 weeks after Starters 200 (20 Aug 2025)
   const expectedCcStart = Date.UTC(2026, 11, 9, 14, 30, 0);
@@ -34,22 +38,24 @@ test("fallback anchors extrapolate whole weeks accurately and never fabricate de
 
   // Sun 13 Dec 2026 02:30 UTC (08:00 IST) is 42 weeks after Weekly 490 (22 Feb 2026)
   const expectedLcStart = Date.UTC(2026, 11, 13, 2, 30, 0);
-  assert.equal(lc[0].startMs, expectedLcStart);
-  assert.equal(lc[0].name, "Weekly Contest 532");
-  assert.equal(lc[0].durationSec, 90 * 60);
-  assert.equal(lc[0].confidence, "estimated");
-  assert.equal(lc[0].url, "https://leetcode.com/contest/");
-  assert.equal(lc[1].name, "Weekly Contest 533");
+  assert.equal(lcWeekly[0].startMs, expectedLcStart);
+  assert.equal(lcWeekly[0].name, "Weekly Contest 532");
+  assert.equal(lcWeekly[0].durationSec, 90 * 60);
+  assert.equal(lcWeekly[0].confidence, "estimated");
+  assert.equal(lcWeekly[0].url, "https://leetcode.com/contest/");
+  assert.equal(lcWeekly[1].name, "Weekly Contest 533");
 
-  // Ensure no Biweekly estimates are ever generated
-  assert.equal(
-    estimates.some((c) => /biweekly/i.test(c.name)),
-    false
-  );
+  // Sat 19 Dec 2026 14:30 UTC (20:00 IST) is Biweekly 198 fallback anchor (1h30m)
+  assert.equal(lcBiweekly[0].name, "Biweekly Contest 198");
+  assert.equal(lcBiweekly[0].startMs, Date.UTC(2026, 11, 19, 14, 30, 0));
+  assert.equal(lcBiweekly[0].durationSec, 90 * 60);
+  assert.equal(lcBiweekly[0].confidence, "estimated");
+  assert.equal(lcBiweekly[0].url, "https://leetcode.com/contest/");
 
   // Verify fallback anchor dates themselves
   assert.equal(FALLBACK_CODECHEF_STARTERS_ANCHOR.number, 200);
   assert.equal(FALLBACK_LEETCODE_WEEKLY_ANCHOR.number, 490);
+  assert.equal(FALLBACK_LEETCODE_BIWEEKLY_ANCHOR.number, 198);
 });
 
 test("derives estimate numbers from latest CONFIRMED contest and replaces confirmed slots", () => {
@@ -86,9 +92,28 @@ test("derives estimate numbers from latest CONFIRMED contest and replaces confir
   assert.equal(confirmedCc.confidence, "confirmed");
   assert.equal(confirmedLc.url, "https://leetcode.com/contest/weekly-contest-532");
 
-  const estimates = generateEstimatedContests([confirmedCc, confirmedLc], nowMs, 3);
+  const confirmedBw = normalizeAggregatorContest(
+    {
+      id: 72836325,
+      event: "Biweekly Contest 198",
+      href: "https://leetcode.com/contest/biweekly-contest-198",
+      start: "2026-12-19T14:30:00",
+      end: "2026-12-19T16:00:00",
+      duration: 5400,
+      resource: "leetcode.com",
+    },
+    nowMs
+  )!;
+  assert.equal(confirmedBw.url, "https://leetcode.com/contest/biweekly-contest-198");
+
+  const estimates = generateEstimatedContests([confirmedCc, confirmedLc, confirmedBw], nowMs, 3);
   const ccEst = estimates.filter((c) => c.platform === "CodeChef");
-  const lcEst = estimates.filter((c) => c.platform === "LeetCode");
+  const lcWeeklyEst = estimates.filter(
+    (c) => c.platform === "LeetCode" && !/biweekly/i.test(c.name)
+  );
+  const lcBwEst = estimates.filter(
+    (c) => c.platform === "LeetCode" && /biweekly/i.test(c.name)
+  );
 
   // Slot 0 is already confirmed, so only slots 1 and 2 are estimated
   assert.deepEqual(
@@ -96,9 +121,11 @@ test("derives estimate numbers from latest CONFIRMED contest and replaces confir
     ["CodeChef Starters 269", "CodeChef Starters 270"]
   );
   assert.deepEqual(
-    lcEst.map((c) => c.name),
+    lcWeeklyEst.map((c) => c.name),
     ["Weekly Contest 533", "Weekly Contest 534"]
   );
+  // Confirmed Biweekly 198 suppresses its estimated slot within the 3-week horizon
+  assert.equal(lcBwEst.length, 0);
 });
 
 test("direct link normalization fixes Codeforces, CodeChef missing slash, LeetCode, AtCoder", () => {
@@ -160,6 +187,44 @@ test("direct link normalization fixes Codeforces, CodeChef missing slash, LeetCo
     nowMs
   )!;
   assert.equal(ac.url, "https://atcoder.jp/contests/abc488");
+
+  // Strict link enforcement: missing direct ID/URL must produce "", NEVER a platform homepage or Clist ID
+  const cfNoId = normalizeAggregatorContest(
+    {
+      id: 98765432,
+      event: "Codeforces Mystery Round",
+      href: "https://codeforces.com/contests",
+      start: new Date(nowMs + 3600_000).toISOString().slice(0, 19),
+      end: new Date(nowMs + 7200_000).toISOString().slice(0, 19),
+      duration: 3600,
+      resource: "codeforces.com",
+    },
+    nowMs
+  )!;
+  assert.equal(cfNoId.url, "");
+
+  const ccHomepage = normalizeAggregatorContest(
+    {
+      id: 98765433,
+      event: "CodeChef Mystery Event",
+      href: "https://www.codechef.com/contests",
+      start: new Date(nowMs + 3600_000).toISOString().slice(0, 19),
+      end: new Date(nowMs + 7200_000).toISOString().slice(0, 19),
+      duration: 3600,
+      resource: "codechef.com",
+    },
+    nowMs
+  )!;
+  assert.equal(ccHomepage.url, "");
+
+  assert.match(cfApi.url, /^https:\/\/codeforces\.com\/contest\/\d+$/);
+  assert.match(ccOther.url, /^https:\/\/www\.codechef\.com\/(START\d+|[A-Za-z0-9_-]+)$/);
+  assert.equal(isVerifiedDirectUrl("Codeforces", cfApi.url), true);
+  assert.equal(isVerifiedDirectUrl("Codeforces", "https://codeforces.com"), false);
+  assert.equal(
+    isVerifiedDirectUrl("LeetCode", "https://leetcode.com/contest/biweekly-contest-198"),
+    true
+  );
 });
 
 test("dedupes across sources, sets rescheduled:true on start change, drops ended, keeps live", () => {

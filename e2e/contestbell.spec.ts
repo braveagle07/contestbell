@@ -696,7 +696,7 @@ test.describe("ContestBell production E2E", () => {
     await page.mouse.click(timeBox!.x + 12, timeBox!.y + 12);
     await expect(page).toHaveURL(/\/contests\/ac-abc488$/);
     await page.clock.runFor(500);
-    await expect(page.locator("h1")).toContainText("AtCoder Beginner Contest 488");
+    await expect(page.locator("h1:visible")).toContainText("AtCoder Beginner Contest 488");
     await expect(page.getByLabel("Schedule details")).toContainText("Your timezone");
     await expect(page.getByLabel("Schedule details")).toContainText("IST (Asia/Kolkata)");
     await expect(page.getByLabel("Overlapping and clashing contests")).toContainText("CodeChef Clash Cup");
@@ -723,7 +723,7 @@ test.describe("ContestBell production E2E", () => {
 
     // Unknown / ended slug shows friendly fallback with Back link and zero console/network errors
     await page.goto("/contests/unknown-slug-999");
-    await expect(page.locator("h1")).toContainText("Contest ended or not found");
+    await expect(page.locator("h1:visible")).toContainText("Contest ended or not found");
     await expect(page.getByRole("link", { name: /Browse active contests/i })).toBeVisible();
 
     await assertCleanPage(page, diag);
@@ -917,7 +917,7 @@ test.describe("ContestBell production E2E", () => {
     if (await nowBtn.count()) {
       await nowBtn.click();
     }
-    await perfPage.locator(".theme-toggle >> visible=true").first().click();
+    await perfPage.getByRole("button", { name: /Switch to light theme/i }).first().click();
     await perfPage.waitForTimeout(550);
     await expect(perfPage.locator("html")).toHaveAttribute("data-theme", "light");
     await perfPage.locator(".time-ribbon").evaluate((el) => el.scrollIntoView({ block: "start" }));
@@ -926,5 +926,209 @@ test.describe("ContestBell production E2E", () => {
 
     await assertCleanPage(perfPage, diag);
     await perfCtx.close();
+  });
+
+  test("1A fixes: no 60s rings, single-list marquee, sticky 7d Time Ribbon without >48h/bands, EST. no alerts, Link unavailable", async ({
+    browser,
+  }) => {
+    // Desktop 1440x900
+    const ctx = await browser.newContext({
+      viewport: { width: 1440, height: 900 },
+      timezoneId: "Asia/Kolkata",
+    });
+    const page = await ctx.newPage();
+    await page.clock.install({ time: BASE_NOW });
+    await page.addInitScript(() => {
+      window.localStorage.setItem("cb-theme", "dark");
+      window.localStorage.setItem("cb-palette", "violet");
+      window.localStorage.setItem("cb-tz-2", "Asia/Kolkata");
+    });
+
+    const fixturesWithUnverified = [
+      ...buildDefaultFixtures(),
+      makeContest({
+        id: "Codeforces:999888",
+        platform: "Codeforces",
+        name: "CF Missing Link Round",
+        url: "", // unverified URL must render "Link unavailable", never homepage
+        startMs: BASE_NOW + 3 * HOUR,
+        durationSec: 7200,
+      }),
+    ];
+
+    await mockApi(page, () => ({
+      contests: fixturesWithUnverified,
+      serverTime: BASE_NOW,
+      cachedAt: new Date(BASE_NOW).toISOString(),
+      status: { primary: "ok", supplemental: "ok" },
+    }));
+
+    const diag = attachDiagnostics(page);
+    await page.goto("/");
+
+    // Zero 60-second rings on dashboard or Focus Mode
+    await expect(page.locator(".countdown-ring, .focus-ring-svg")).toHaveCount(0);
+
+    // Single-list marquee (no duplicate platform entries)
+    const marqueeTexts = await page
+      .getByRole("region", { name: "Supported platforms" })
+      .locator(".marquee-single-track > div")
+      .allTextContents();
+    expect(new Set(marqueeTexts).size).toBe(marqueeTexts.length);
+
+    // Time Ribbon: default 7d, hides >48h, no clash bands, sticky non-truncated platform names
+    const ribbon = page.locator(".time-ribbon");
+    await expect(ribbon).toBeVisible();
+    await expect(ribbon.getByRole("button", { name: "7d", exact: true })).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    );
+    await expect(ribbon).not.toContainText("ICPC 2026 Online Challenge 2");
+    await expect(ribbon.locator(".ribbon-clash-band")).toHaveCount(0);
+
+    const railOverflow = await page.evaluate(() =>
+      Array.from(document.querySelectorAll<HTMLElement>(".ribbon-rail-name")).some(
+        (el) => el.scrollWidth > el.clientWidth + 1
+      )
+    );
+    expect(railOverflow, "Ribbon platform rail labels never truncate").toBe(false);
+
+    // EST. contest reminder button is disabled cleanly
+    const estRow = page.locator(".timetable-view .contest-row[data-contest-id='LeetCode:est-weekly-533']");
+    await expect(
+      estRow.getByRole("button", { name: /Notifications disabled for estimated contest/i })
+    ).toBeDisabled();
+
+    // Unverified direct URL shows "Link unavailable" cleanly (not codeforces.com homepage)
+    const noUrlRow = page.locator(".timetable-view .contest-row[data-contest-id='Codeforces:999888']");
+    await expect(noUrlRow.locator("[aria-label*='Link unavailable']")).toBeVisible();
+
+    await assertCleanPage(page, diag);
+    await ctx.close();
+
+    // Mobile 390x844: Time Ribbon lives behind Timeline tab
+    const mCtx = await browser.newContext({
+      viewport: { width: 390, height: 844 },
+      timezoneId: "Asia/Kolkata",
+    });
+    const mPage = await mCtx.newPage();
+    await mPage.clock.install({ time: BASE_NOW });
+    await mPage.addInitScript(() => {
+      window.localStorage.setItem("cb-theme", "dark");
+      window.localStorage.setItem("cb-palette", "violet");
+      window.localStorage.setItem("cb-tz-2", "Asia/Kolkata");
+    });
+    await mockApi(mPage, () => ({
+      contests: buildDefaultFixtures(),
+      serverTime: BASE_NOW,
+      cachedAt: new Date(BASE_NOW).toISOString(),
+      status: { primary: "ok", supplemental: "ok" },
+    }));
+    const mDiag = attachDiagnostics(mPage);
+    await mPage.goto("/");
+    await expect(mPage.locator(".time-ribbon")).not.toBeVisible();
+    await mPage.getByRole("tab", { name: "Timeline" }).click();
+    await expect(mPage.locator(".time-ribbon")).toBeVisible();
+    await mPage.screenshot({ path: path.join(SCREENS_DIR, "mobile-390-timeline-dark.png") });
+    await assertCleanPage(mPage, mDiag);
+    await mCtx.close();
+  });
+
+  test("1B palettes (violet & forest) pass axe AA contrast in light & dark, desktop & mobile screenshots", async ({
+    browser,
+  }) => {
+    for (const palette of ["violet", "forest"] as const) {
+      for (const theme of ["dark", "light"] as const) {
+        const context = await browser.newContext({
+          viewport: { width: 1440, height: 900 },
+          timezoneId: "Asia/Kolkata",
+        });
+        const page = await context.newPage();
+        await page.clock.install({ time: BASE_NOW });
+        await page.addInitScript(
+          ({ t, p }) => {
+            window.localStorage.setItem("cb-theme", t);
+            window.localStorage.setItem("cb-palette", p);
+            window.localStorage.setItem("cb-tz-2", "Asia/Kolkata");
+          },
+          { t: theme, p: palette }
+        );
+        await mockApi(page, () => ({
+          contests: buildDefaultFixtures(),
+          serverTime: BASE_NOW,
+          cachedAt: new Date(BASE_NOW).toISOString(),
+          status: { primary: "ok", supplemental: "ok" },
+        }));
+
+        const diag = attachDiagnostics(page);
+        await page.goto("/");
+        await page.clock.runFor(450);
+
+        await expect(page.locator("html")).toHaveAttribute("data-palette", palette);
+        await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
+
+        await page.screenshot({
+          path: path.join(SCREENS_DIR, `palette-${palette}-${theme}-1440.png`),
+        });
+
+        await assertCleanPage(page, diag);
+        await context.close();
+      }
+    }
+  });
+
+  test("1C sidebar routes, favorite star, calendar, signed-out honesty & settings palette swap", async ({
+    browser,
+  }) => {
+    const context = await browser.newContext({
+      viewport: { width: 1440, height: 900 },
+      timezoneId: "Asia/Kolkata",
+    });
+    const page = await context.newPage();
+    await page.clock.install({ time: BASE_NOW });
+    await page.addInitScript(() => {
+      window.localStorage.setItem("cb-theme", "dark");
+      window.localStorage.setItem("cb-palette", "violet");
+      window.localStorage.setItem("cb-tz-2", "Asia/Kolkata");
+    });
+
+    await mockApi(page, () => ({
+      contests: buildDefaultFixtures(),
+      serverTime: BASE_NOW,
+      cachedAt: new Date(BASE_NOW).toISOString(),
+      status: { primary: "ok", supplemental: "ok" },
+    }));
+
+    const diag = attachDiagnostics(page);
+    await page.goto("/");
+
+    // Topbar signed-out auth state
+    await expect(page.getByRole("link", { name: /Sign in with Google/i })).toBeVisible();
+
+    // Star a contest row -> appears on /favorites
+    const row = page.locator(".timetable-view .contest-row[data-contest-id='AtCoder:abc488']");
+    await row.getByRole("button", { name: /Favorite AtCoder Beginner Contest 488/i }).click();
+
+    await page.getByLabel("Primary sidebar").getByRole("link", { name: /^Favorites/ }).click();
+    await expect(page).toHaveURL(/\/favorites$/);
+    await expect(page.locator("h1:visible")).toContainText("Favorites");
+    await expect(page.getByRole("table", { name: "Favorite contests" })).toContainText(
+      "AtCoder Beginner Contest 488"
+    );
+
+    // Check remaining real routes cleanly
+    await page.waitForLoadState("networkidle");
+    for (const route of ["/contests", "/calendar", "/reminders", "/history", "/focus", "/profile", "/settings"]) {
+      await page.goto(route, { waitUntil: "networkidle" });
+      await expect(page.locator("h1:visible")).toBeVisible();
+    }
+
+    // Verify Settings palette switcher swaps data-palette to forest
+    await page.getByRole("button", { name: /Midnight Forest/i }).click();
+    await expect(page.locator("html")).toHaveAttribute("data-palette", "forest");
+    await page.waitForLoadState("networkidle");
+
+    await assertCleanPage(page, diag);
+    await context.close();
   });
 });

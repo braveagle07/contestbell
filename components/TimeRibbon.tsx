@@ -3,7 +3,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { m, AnimatePresence } from "motion/react";
-import { AlertTriangle, ChevronLeft, ChevronRight, Compass, ZoomIn, ZoomOut } from "lucide-react";
+import {
+  AlertTriangle,
+  ChevronLeft,
+  ChevronRight,
+  Compass,
+  ZoomIn,
+  ZoomOut,
+} from "lucide-react";
 import type { Contest } from "@/app/types";
 import {
   contestToSlug,
@@ -33,7 +40,7 @@ const ZOOM_HOURS: Record<ZoomLevel, number> = {
 const ZOOM_ORDER: readonly ZoomLevel[] = ["24h", "7d", "30d"];
 
 const PLATFORM_LANE_COLOR: Record<string, string> = {
-  Codeforces: "#FFC145",
+  Codeforces: "#7C5CFF",
   CodeChef: "#E08E45",
   LeetCode: "#FFA116",
   AtCoder: "#60A5FA",
@@ -65,7 +72,7 @@ export default function TimeRibbon({
 }: TimeRibbonProps) {
   const [zoom, setZoom] = useState<ZoomLevel>("7d");
   const [scrubPx, setScrubPx] = useState(0);
-  const [viewportWidth, setViewportWidth] = useState(960);
+  const [viewportWidth, setViewportWidth] = useState(760);
   const [focusedContestId, setFocusedContestId] = useState<string | null>(null);
 
   const viewportRef = useRef<HTMLDivElement>(null);
@@ -89,7 +96,6 @@ export default function TimeRibbon({
   const inertiaRaf = useRef<number | null>(null);
   const pinchDistRef = useRef<number | null>(null);
 
-  // Measure viewport cleanly via ResizeObserver (no layout reads during scrub frames)
   useEffect(() => {
     const el = viewportRef.current;
     if (!el) return;
@@ -110,19 +116,30 @@ export default function TimeRibbon({
     return 0;
   }, [nowMs, contests]);
 
-  const isMobile = viewportWidth < 640;
-  const playheadX = isMobile ? 28 : Math.round(Math.min(110, viewportWidth * 0.12));
+  const isMobile = viewportWidth < 520;
+  const playheadX = isMobile ? 22 : 48;
   const spanMs = ZOOM_HOURS[zoom] * 3600 * 1000;
-  const spanWidthPx = Math.max(320, viewportWidth - playheadX - 24);
+  const spanWidthPx = Math.max(260, viewportWidth - playheadX - 20);
   const pxPerMs = spanWidthPx / spanMs;
 
-  // Max scrub distance covers up to 35 days ahead (or full filtered contest horizon)
+  // Hide contests longer than 48h (Time Ribbon focuses strictly on short scheduled rounds)
+  const visibleContests = useMemo(
+    () =>
+      contests.filter(
+        (c) =>
+          isShortContest(c) &&
+          c.endMs > effectiveNow &&
+          c.startMs <= effectiveNow + 32 * 86400_000
+      ),
+    [contests, effectiveNow]
+  );
+
   const maxFutureMs = Math.max(
     spanMs,
-    ...contests.map((c) => Math.max(0, c.endMs - effectiveNow))
+    ...visibleContests.map((c) => Math.max(0, c.endMs - effectiveNow))
   );
-  const maxScrubPx = Math.max(240, maxFutureMs * pxPerMs);
-  const minScrubPx = -Math.round(playheadX * 1.5);
+  const maxScrubPx = Math.max(200, maxFutureMs * pxPerMs);
+  const minScrubPx = -Math.round(playheadX * 1.2);
 
   const clampScrub = useCallback(
     (next: number) => Math.max(minScrubPx, Math.min(maxScrubPx, next)),
@@ -138,25 +155,15 @@ export default function TimeRibbon({
 
   useEffect(() => stopInertia, [stopInertia]);
 
-  // Visible lanes ordered consistently by ALL_PLATFORMS
-  const visibleContests = useMemo(
-    () =>
-      contests.filter(
-        (c) => c.endMs > effectiveNow && c.startMs <= effectiveNow + 32 * 86400_000
-      ),
-    [contests, effectiveNow]
-  );
-
   const lanes = useMemo(() => {
     const present = new Set(visibleContests.map((c) => c.platform));
     const ordered = [
       ...ALL_PLATFORMS.filter((p) => present.has(p)),
       ...Array.from(present).filter((p) => !(ALL_PLATFORMS as readonly string[]).includes(p)),
     ];
-    return ordered.length > 0 ? ordered : ["Codeforces", "LeetCode", "CodeChef"];
+    return ordered.length > 0 ? ordered : ["Codeforces", "CodeChef", "LeetCode", "AtCoder"];
   }, [visibleContests]);
 
-  // Map contest id -> clashing contest names
   const clashMap = useMemo(() => {
     const map = new Map<string, Contest[]>();
     for (const c of visibleContests) {
@@ -166,62 +173,47 @@ export default function TimeRibbon({
     return map;
   }, [visibleContests]);
 
-  // Vertical clash highlight intervals across the axis
-  const clashBands = useMemo(() => {
-    const shortOnes = visibleContests.filter((c) => isShortContest(c));
-    const intervals: { startMs: number; endMs: number }[] = [];
-    for (let i = 0; i < shortOnes.length; i++) {
-      for (let j = i + 1; j < shortOnes.length; j++) {
-        const a = shortOnes[i];
-        const b = shortOnes[j];
-        const ovStart = Math.max(a.startMs, b.startMs);
-        const ovEnd = Math.min(a.endMs, b.endMs);
-        if (ovEnd > ovStart) {
-          intervals.push({ startMs: ovStart, endMs: ovEnd });
-        }
-      }
-    }
-    return intervals;
-  }, [visibleContests]);
-
-  // Time grid ticks in user's timezone
   const ticks = useMemo(() => {
     if (effectiveNow === 0) return [];
-    const list: { offsetMs: number; label: string; isDay: boolean }[] = [];
+    const list: { offsetMs: number; label: string }[] = [];
+    const safePxPerMs = Math.max(1e-9, pxPerMs);
+    const minVisibleOffsetMs = (isMobile ? 54 : 48) / safePxPerMs;
+
     if (zoom === "24h") {
-      // Every 3 hours from effectiveNow rounded up to next 3h boundary
-      const stepMs = 3 * 3600_000;
+      const stepMs = (isMobile ? 6 : 4) * 3600_000;
       const firstTick = Math.ceil(effectiveNow / stepMs) * stepMs;
       for (let t = firstTick; t <= effectiveNow + 48 * 3600_000; t += stepMs) {
+        if (t - effectiveNow < minVisibleOffsetMs) continue;
         list.push({
           offsetMs: t - effectiveNow,
           label: formatTimeOnly(t, tz).replace(/\s+[A-Z0-9+-]+$/, ""),
-          isDay: new Date(t).getHours() === 0,
         });
       }
     } else if (zoom === "7d") {
-      const stepMs = 24 * 3600_000;
+      const stepMs = (isMobile ? 48 : 24) * 3600_000;
       const firstTick = Math.ceil(effectiveNow / stepMs) * stepMs;
-      for (let t = firstTick; t <= effectiveNow + 14 * stepMs; t += stepMs) {
+      for (let t = firstTick; t <= effectiveNow + 14 * 24 * 3600_000; t += stepMs) {
+        if (t - effectiveNow < minVisibleOffsetMs) continue;
+        const raw = formatDateOnly(t, tz);
         list.push({
           offsetMs: t - effectiveNow,
-          label: formatDateOnly(t, tz),
-          isDay: true,
+          label: isMobile ? raw.replace(/^[A-Za-z]+,\s*/, "") : raw,
         });
       }
     } else {
-      const stepMs = 3 * 24 * 3600_000;
+      const stepMs = (isMobile ? 7 : 4) * 24 * 3600_000;
       const firstTick = Math.ceil(effectiveNow / stepMs) * stepMs;
       for (let t = firstTick; t <= effectiveNow + 35 * 86400_000; t += stepMs) {
+        if (t - effectiveNow < minVisibleOffsetMs) continue;
+        const raw = formatDateOnly(t, tz);
         list.push({
           offsetMs: t - effectiveNow,
-          label: formatDateOnly(t, tz),
-          isDay: true,
+          label: isMobile ? raw.replace(/^[A-Za-z]+,\s*/, "") : raw,
         });
       }
     }
     return list;
-  }, [effectiveNow, zoom, tz]);
+  }, [effectiveNow, zoom, tz, isMobile, pxPerMs]);
 
   const changeZoom = useCallback(
     (nextZoom: ZoomLevel) => {
@@ -241,7 +233,6 @@ export default function TimeRibbon({
     [zoom, changeZoom]
   );
 
-  // Pointer drag + velocity inertia
   const onPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.button !== 0) return;
     if ((e.target as HTMLElement).closest("a, button")) return;
@@ -279,7 +270,7 @@ export default function TimeRibbon({
       window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     if (reducedMotion) return;
 
-    let v = dragRef.current.velocityPxMs * 16; // px per frame
+    let v = dragRef.current.velocityPxMs * 16;
     if (Math.abs(v) < 0.8) return;
 
     const tickInertia = () => {
@@ -298,7 +289,6 @@ export default function TimeRibbon({
     inertiaRaf.current = requestAnimationFrame(tickInertia);
   };
 
-  // Horizontal trackpad / shift+wheel scrub + ctrlKey zoom
   const onWheel = (e: React.WheelEvent<HTMLDivElement>) => {
     if (e.ctrlKey || e.metaKey) {
       e.preventDefault();
@@ -318,7 +308,6 @@ export default function TimeRibbon({
     }
   };
 
-  // Touch pinch-to-zoom support
   const onTouchMove = (e: React.TouchEvent<HTMLDivElement>) => {
     if (e.touches.length !== 2) {
       pinchDistRef.current = null;
@@ -330,10 +319,10 @@ export default function TimeRibbon({
     if (pinchDistRef.current !== null) {
       const diff = dist - pinchDistRef.current;
       if (diff > 36) {
-        stepZoom(-1); // pinch out -> zoom in (24h)
+        stepZoom(-1);
         pinchDistRef.current = dist;
       } else if (diff < -36) {
-        stepZoom(1); // pinch in -> zoom out (30d)
+        stepZoom(1);
         pinchDistRef.current = dist;
       }
     } else {
@@ -341,7 +330,6 @@ export default function TimeRibbon({
     }
   };
 
-  // Keyboard scrub + zoom
   const onKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
     if (e.target instanceof HTMLAnchorElement || e.target instanceof HTMLButtonElement) {
       if (e.key === "Escape") setFocusedContestId(null);
@@ -376,20 +364,20 @@ export default function TimeRibbon({
     ? clashMap.get(activePillContest.id) ?? []
     : [];
 
+  const totalLanesHeight = lanes.length * 36 + 26;
+
   return (
     <section
       className="time-ribbon"
-      aria-label="Contest Time Ribbon"
+      aria-label="Contest Timeline"
       onKeyDown={onKeyDown}
     >
-      {/* Controls bar */}
+      {/* Controls header */}
       <div className="ribbon-header">
         <div className="flex items-center gap-2 min-w-0">
-          <span className="ribbon-title">Time Ribbon</span>
+          <span className="ribbon-title">Contest Timeline</span>
           <span className="ribbon-sub hidden sm:inline">
-            {clashBands.length > 0
-              ? `${clashBands.length} overlap${clashBands.length > 1 ? "s" : ""} highlighted`
-              : "Drag, wheel, or use ←/→ arrows to scrub"}
+            {visibleContests.length} upcoming rounds (&le;48h)
           </span>
         </div>
 
@@ -467,166 +455,153 @@ export default function TimeRibbon({
         </div>
       </div>
 
-      {/* Horizontal scrubbable viewport (mobile becomes swipeable strip cleanly within viewport) */}
-      <div
-        ref={viewportRef}
-        tabIndex={0}
-        role="region"
-        aria-label={`Timeline axis at ${zoom} zoom. Use Left and Right arrow keys to scrub, Home for Now.`}
-        className="ribbon-viewport"
-        onPointerDown={onPointerDown}
-        onPointerMove={onPointerMove}
-        onPointerUp={endDrag}
-        onPointerCancel={endDrag}
-        onWheel={onWheel}
-        onTouchMove={onTouchMove}
-        onTouchEnd={() => {
-          pinchDistRef.current = null;
-        }}
-      >
-        {/* Fixed "now" playhead */}
-        <div
-          className="ribbon-playhead"
-          style={{ left: playheadX }}
-          aria-hidden="true"
-        >
-          <span className="ribbon-playhead-badge">NOW</span>
+      {/* Capped-height body: permanent sticky left rail + horizontally scrubbable track */}
+      <div className="ribbon-body-grid">
+        {/* Sticky left platform rail — never truncates platform names */}
+        <div className="ribbon-left-rail" aria-hidden="true">
+          <div className="ribbon-rail-header">Platform</div>
+          {lanes.map((platform) => (
+            <div key={platform} className="ribbon-rail-cell">
+              <PlatformLogo platform={platform} size={28} />
+              <span className="ribbon-rail-name">{platform}</span>
+            </div>
+          ))}
         </div>
 
-        {/* Transformed timeline world */}
+        {/* Right scrubbable axis + pills */}
         <div
-          className="ribbon-world"
-          style={{
-            transform: `translate3d(${-scrubPx}px, 0, 0)`,
-            height: Math.max(120, lanes.length * 40 + 30),
+          ref={viewportRef}
+          tabIndex={0}
+          role="region"
+          aria-label={`Timeline axis at ${zoom} zoom. Use Left and Right arrow keys to scrub, Home for Now.`}
+          className="ribbon-viewport"
+          onPointerDown={onPointerDown}
+          onPointerMove={onPointerMove}
+          onPointerUp={endDrag}
+          onPointerCancel={endDrag}
+          onWheel={onWheel}
+          onTouchMove={onTouchMove}
+          onTouchEnd={() => {
+            pinchDistRef.current = null;
           }}
         >
-          {/* Time axis ticks */}
-          <div className="ribbon-axis" aria-hidden="true">
-            {ticks.map((tick, idx) => {
-              const x = playheadX + tick.offsetMs * pxPerMs;
+          {/* Fixed "now" playhead */}
+          <div
+            className="ribbon-playhead"
+            style={{ left: playheadX }}
+            aria-hidden="true"
+          >
+            <span className="ribbon-playhead-badge">NOW</span>
+          </div>
+
+          <div
+            className="ribbon-world"
+            style={{
+              transform: `translate3d(${-scrubPx}px, 0, 0)`,
+              height: Math.max(96, totalLanesHeight),
+            }}
+          >
+            {/* Time axis ticks */}
+            <div className="ribbon-axis" aria-hidden="true">
+              {ticks.map((tick, idx) => {
+                const x = playheadX + tick.offsetMs * pxPerMs;
+                return (
+                  <div
+                    key={`${tick.offsetMs}-${idx}`}
+                    className="ribbon-tick"
+                    style={{ transform: `translate3d(${x}px, 0, 0)` }}
+                  >
+                    <span className="ribbon-tick-label">{tick.label}</span>
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Platform lanes + contest pills */}
+            {lanes.map((platform, laneIdx) => {
+              const laneContests = visibleContests.filter((c) => c.platform === platform);
+              const laneColor = PLATFORM_LANE_COLOR[platform] ?? "#7C5CFF";
+              const topY = 26 + laneIdx * 36;
+
               return (
                 <div
-                  key={`${tick.offsetMs}-${idx}`}
-                  className="ribbon-tick"
-                  style={{ transform: `translate3d(${x}px, 0, 0)` }}
+                  key={platform}
+                  className="ribbon-lane"
+                  style={{
+                    transform: `translate3d(0, ${topY}px, 0)`,
+                    ["--lane-color" as string]: laneColor,
+                  }}
                 >
-                  <span className="ribbon-tick-label">{tick.label}</span>
+                  {laneContests.map((contest) => {
+                    const slug = contestToSlug(contest);
+                    const rawLeft = playheadX + (contest.startMs - effectiveNow) * pxPerMs;
+                    const rawWidth = contest.durationSec * 1000 * pxPerMs;
+                    const width = Math.max(108, Math.min(rawWidth, 380));
+                    const clashes = clashMap.get(contest.id) ?? [];
+                    const hasClash = clashes.length > 0;
+                    const isHighlighted = highlightedContestId === contest.id;
+                    const isFocused = focusedContestId === contest.id;
+                    const timeDesc = formatDisplayTime(contest.startMs, tz);
+                    const durDesc = formatDuration(contest.durationSec);
+                    const clashDesc = hasClash
+                      ? ` · overlaps ${clashes.map((x) => x.name).join(", ")}`
+                      : "";
+
+                    return (
+                      <Link
+                        key={contest.id}
+                        href={`/contests/${slug}`}
+                        transitionTypes={["nav-forward"]}
+                        onClick={(e) => {
+                          if (dragRef.current.moved) e.preventDefault();
+                        }}
+                        onMouseEnter={() => onHoverContest(contest.id)}
+                        onMouseLeave={() => onHoverContest(null)}
+                        onFocus={() => {
+                          setFocusedContestId(contest.id);
+                          onHoverContest(contest.id);
+                        }}
+                        onBlur={() => {
+                          setFocusedContestId((prev) =>
+                            prev === contest.id ? null : prev
+                          );
+                          onHoverContest(null);
+                        }}
+                        className={`ribbon-pill ${isHighlighted || isFocused ? "is-active" : ""}`}
+                        data-contest-id={contest.id}
+                        title={`${contest.name} · ${timeDesc} · ${durDesc}${clashDesc}`}
+                        style={{
+                          transform: `translate3d(${rawLeft}px, 0, 0)`,
+                          width,
+                          borderColor:
+                            isHighlighted || isFocused ? laneColor : undefined,
+                        }}
+                        aria-label={`${contest.platform} ${contest.name}, ${timeDesc}, duration ${durDesc}${clashDesc}`}
+                      >
+                        <span
+                          className="ribbon-pill-dot"
+                          style={{ background: laneColor }}
+                          aria-hidden="true"
+                        />
+                        <span className="ribbon-pill-text">{contest.name}</span>
+                        {hasClash && (
+                          <AlertTriangle
+                            size={11}
+                            className="flex-shrink-0 text-[var(--text-amber)]"
+                            aria-hidden="true"
+                          />
+                        )}
+                      </Link>
+                    );
+                  })}
                 </div>
               );
             })}
           </div>
-
-          {/* Overlap clash vertical highlight bands */}
-          {clashBands.map((band, i) => {
-            const left = playheadX + (band.startMs - effectiveNow) * pxPerMs;
-            const width = Math.max(8, (band.endMs - band.startMs) * pxPerMs);
-            return (
-              <div
-                key={`clash-${band.startMs}-${i}`}
-                className="ribbon-clash-band"
-                aria-hidden="true"
-                style={{
-                  transform: `translate3d(${left}px, 24px, 0)`,
-                  width,
-                  height: lanes.length * 40,
-                }}
-              />
-            );
-          })}
-
-          {/* Platform lanes + contest pills */}
-          {lanes.map((platform, laneIdx) => {
-            const laneContests = visibleContests.filter((c) => c.platform === platform);
-            const laneColor = PLATFORM_LANE_COLOR[platform] ?? "#FFC145";
-            const topY = 26 + laneIdx * 40;
-
-            return (
-              <div
-                key={platform}
-                className="ribbon-lane"
-                style={{
-                  transform: `translate3d(0, ${topY}px, 0)`,
-                  ["--lane-color" as string]: laneColor,
-                }}
-              >
-                <span className="ribbon-lane-label" aria-hidden="true">
-                  {platform}
-                </span>
-
-                {laneContests.map((contest) => {
-                  const slug = contestToSlug(contest);
-                  const rawLeft = playheadX + (contest.startMs - effectiveNow) * pxPerMs;
-                  const rawWidth = contest.durationSec * 1000 * pxPerMs;
-                  const width = Math.max(isMobile ? 84 : 44, Math.min(rawWidth, 560));
-                  const clashes = clashMap.get(contest.id) ?? [];
-                  const hasClash = clashes.length > 0;
-                  const isHighlighted = highlightedContestId === contest.id;
-                  const isFocused = focusedContestId === contest.id;
-                  const timeDesc = formatDisplayTime(contest.startMs, tz);
-                  const durDesc = formatDuration(contest.durationSec);
-                  const clashDesc = hasClash
-                    ? `, overlaps with ${clashes.map((x) => x.name).join(", ")}`
-                    : "";
-
-                  return (
-                    <Link
-                      key={contest.id}
-                      href={`/contests/${slug}`}
-                      transitionTypes={["nav-forward"]}
-                      onClick={(e) => {
-                        if (dragRef.current.moved) e.preventDefault();
-                      }}
-                      onMouseEnter={() => onHoverContest(contest.id)}
-                      onMouseLeave={() => onHoverContest(null)}
-                      onFocus={() => {
-                        setFocusedContestId(contest.id);
-                        onHoverContest(contest.id);
-                      }}
-                      onBlur={() => {
-                        setFocusedContestId((prev) =>
-                          prev === contest.id ? null : prev
-                        );
-                        onHoverContest(null);
-                      }}
-                      className={`ribbon-pill ${hasClash ? "is-clash" : ""} ${
-                        isHighlighted || isFocused ? "is-active" : ""
-                      }`}
-                      data-contest-id={contest.id}
-                      style={{
-                        transform: `translate3d(${rawLeft}px, 0, 0)`,
-                        width,
-                        borderColor: hasClash
-                          ? "var(--clash-border)"
-                          : isHighlighted || isFocused
-                          ? laneColor
-                          : undefined,
-                      }}
-                      aria-label={`${contest.platform} ${contest.name}, ${timeDesc}, duration ${durDesc}${clashDesc}`}
-                    >
-                      <span
-                        className="ribbon-pill-dot"
-                        style={{ background: laneColor }}
-                        aria-hidden="true"
-                      />
-                      <span className="ribbon-pill-text">{contest.name}</span>
-                      {hasClash && (
-                        <AlertTriangle
-                          size={11}
-                          className="flex-shrink-0 text-[var(--text-amber)]"
-                          aria-hidden="true"
-                        />
-                      )}
-                    </Link>
-                  );
-                })}
-              </div>
-            );
-          })}
         </div>
       </div>
 
-      {/* Focused / Hovered pill expansion tray: shows live countdown + Remind me */}
+      {/* Focused / Hovered pill detail bar — clean tabular countdown + Remind me */}
       <AnimatePresence initial={false}>
         {activePillContest && (
           <m.div
@@ -637,7 +612,7 @@ export default function TimeRibbon({
             transition={SPRINGS.snappy}
             className="ribbon-focus-bar"
           >
-            <div className="flex items-center gap-2 min-w-0 flex-1">
+            <div className="flex items-center gap-2.5 min-w-0 flex-1">
               <PlatformLogo platform={activePillContest.platform} size={28} />
               <div className="min-w-0">
                 <p
@@ -667,8 +642,6 @@ export default function TimeRibbon({
                     : activePillContest.startMs
                 }
                 className="text-xs font-semibold"
-                showRing
-                ringSize={15}
               />
               <ReminderControl
                 contest={activePillContest}

@@ -12,21 +12,18 @@ export default function PlatformMarquee({
 }: PlatformMarqueeProps) {
   if (platforms.length === 0) return null;
 
-  // Duplicate for seamless loop
-  const items = [...platforms, ...platforms];
-
   return (
     <div
       className="marquee-wrap overflow-hidden border-hairline-t border-hairline-b"
-      style={{ padding: "10px 0" }}
+      style={{ padding: "8px 0" }}
       aria-label="Supported platforms"
       role="region"
     >
-      <div className="marquee-track" aria-hidden="true">
-        {items.map((platform, i) => (
+      <div className="marquee-single-track">
+        {platforms.map((platform) => (
           <div
-            key={`${platform}-${i}`}
-            className="flex items-center gap-2 px-6"
+            key={platform}
+            className="flex items-center gap-2 px-4"
             style={{ minWidth: "max-content" }}
           >
             <PlatformLogo platform={platform} size={28} />

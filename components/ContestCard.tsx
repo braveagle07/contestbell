@@ -8,6 +8,7 @@ import {
   ExternalLink,
   Maximize2,
   MoreHorizontal,
+  Star,
   Volume2,
   VolumeX,
 } from "lucide-react";
@@ -32,6 +33,8 @@ export interface ContestCardProps {
   tz: string;
   notifScheduled: Set<string>;
   onScheduleNotif: (c: Contest) => void;
+  isFavorite?: boolean;
+  onToggleFavorite?: (c: Contest) => void;
   isMuted?: boolean;
   onToggleMute?: (c: Contest) => void;
   highlightedContestId?: string | null;
@@ -147,6 +150,8 @@ export function TimetableRow({
   tz,
   notifScheduled,
   onScheduleNotif,
+  isFavorite = false,
+  onToggleFavorite,
   isMuted = false,
   onToggleMute,
   highlightedContestId,
@@ -232,8 +237,31 @@ export function TimetableRow({
         {formatDuration(contest.durationSec)}
       </div>
 
-      {/* 3 clean actions (Focus, Remind, Open) + "..." overflow menu, raised above stretched link */}
+      {/* Favorite + 3 actions (Focus, Remind, Open) + "..." overflow menu, raised above stretched link */}
       <div className="row-actions contest-row-actions" role="cell">
+        {onToggleFavorite && (
+          <button
+            type="button"
+            className="btn-icon"
+            onClick={(e) => {
+              e.stopPropagation();
+              onToggleFavorite(contest);
+            }}
+            aria-pressed={isFavorite}
+            aria-label={
+              isFavorite ? `Remove ${contest.name} from favorites` : `Favorite ${contest.name}`
+            }
+            title={isFavorite ? "Favorited" : "Add to favorites"}
+            style={
+              isFavorite
+                ? { color: "var(--brand-amber)", borderColor: "var(--border-amber)" }
+                : undefined
+            }
+          >
+            <Star size={13} fill={isFavorite ? "currentColor" : "none"} />
+          </button>
+        )}
+
         <button
           type="button"
           className="btn-icon"
@@ -254,17 +282,27 @@ export function TimetableRow({
           variant="icon"
         />
 
-        <a
-          href={contest.url}
-          target="_blank"
-          rel="noopener noreferrer"
-          onClick={(e) => e.stopPropagation()}
-          className="btn-icon"
-          aria-label={`Open ${contest.name} on ${contest.platform}`}
-          title={`Open on ${contest.platform}`}
-        >
-          <ExternalLink size={13} />
-        </a>
+        {contest.url ? (
+          <a
+            href={contest.url}
+            target="_blank"
+            rel="noopener noreferrer"
+            onClick={(e) => e.stopPropagation()}
+            className="btn-icon"
+            aria-label={`Open ${contest.name} on ${contest.platform}`}
+            title={`Open on ${contest.platform}`}
+          >
+            <ExternalLink size={13} />
+          </a>
+        ) : (
+          <span
+            className="btn-icon opacity-45 cursor-not-allowed"
+            aria-label={`Link unavailable for ${contest.name}`}
+            title="Link unavailable"
+          >
+            <ExternalLink size={13} />
+          </span>
+        )}
 
         <RowOverflowMenu
           contest={contest}
@@ -282,6 +320,8 @@ export function MobileCard({
   tz,
   notifScheduled,
   onScheduleNotif,
+  isFavorite = false,
+  onToggleFavorite,
   isMuted = false,
   onToggleMute,
   highlightedContestId,
@@ -391,6 +431,30 @@ export function MobileCard({
           Focus
         </button>
 
+        {onToggleFavorite && (
+          <button
+            type="button"
+            className="btn-icon touch-target"
+            style={{
+              minHeight: 32,
+              minWidth: 32,
+              ...(isFavorite
+                ? { color: "var(--brand-amber)", borderColor: "var(--border-amber)" }
+                : {}),
+            }}
+            onClick={(e) => {
+              e.stopPropagation();
+              onToggleFavorite(contest);
+            }}
+            aria-pressed={isFavorite}
+            aria-label={
+              isFavorite ? `Remove ${contest.name} from favorites` : `Favorite ${contest.name}`
+            }
+          >
+            <Star size={12} fill={isFavorite ? "currentColor" : "none"} />
+          </button>
+        )}
+
         <ReminderControl
           contest={contest}
           isScheduled={notifScheduled.has(contest.id)}
@@ -398,18 +462,29 @@ export function MobileCard({
           variant="icon"
         />
 
-        <a
-          href={contest.url}
-          target="_blank"
-          rel="noopener noreferrer"
-          onClick={(e) => e.stopPropagation()}
-          className="btn-icon touch-target"
-          style={{ minHeight: 32, minWidth: 32 }}
-          aria-label={`Open ${contest.name} on ${contest.platform}`}
-          title={`Open on ${contest.platform}`}
-        >
-          <ExternalLink size={12} />
-        </a>
+        {contest.url ? (
+          <a
+            href={contest.url}
+            target="_blank"
+            rel="noopener noreferrer"
+            onClick={(e) => e.stopPropagation()}
+            className="btn-icon touch-target"
+            style={{ minHeight: 32, minWidth: 32 }}
+            aria-label={`Open ${contest.name} on ${contest.platform}`}
+            title={`Open on ${contest.platform}`}
+          >
+            <ExternalLink size={12} />
+          </a>
+        ) : (
+          <span
+            className="btn-icon touch-target opacity-45 cursor-not-allowed"
+            style={{ minHeight: 32, minWidth: 32 }}
+            aria-label={`Link unavailable for ${contest.name}`}
+            title="Link unavailable"
+          >
+            <ExternalLink size={12} />
+          </span>
+        )}
 
         <RowOverflowMenu
           contest={contest}

@@ -1,35 +1,41 @@
 "use client";
 
-import Link from "next/link";
-import useSWR from "swr";
 import {
   ViewTransition,
-  useState,
-  useEffect,
   useCallback,
-  useRef,
+  useEffect,
   useMemo,
-  useSyncExternalStore,
+  useRef,
+  useState,
 } from "react";
-import { Contest, ApiResponse, ContestSection } from "@/app/types";
+import Link from "next/link";
+import {
+  Bell,
+  CalendarPlus,
+  Crosshair,
+  Download,
+  ListChecks,
+  Search,
+  Star,
+} from "lucide-react";
+import { Contest, ContestSection } from "@/app/types";
 import {
   categorizeContest,
-  getZoneAbbr,
-  normalizeTimezone,
-  detectTimezone,
-  loadAttendance,
   countdownToTabTitle,
-  setRedDotFavicon,
+  downloadICS,
+  formatDisplayTime,
+  formatDuration,
   restoreFavicon,
+  setRedDotFavicon,
 } from "@/lib/utils";
-import { calibrateServerClock, useNow } from "@/lib/now";
 import { rankHeroContests } from "@/lib/priority";
-import { ALL_PLATFORMS, BRAND_LOGOS } from "@/lib/platforms";
 import { computeTension } from "@/lib/motion";
-import BrandLogo from "@/components/BrandLogo";
+import { canNotifyContest } from "@/lib/prefs";
+import { useClientPrefs, useContestData } from "@/lib/use-contests";
+import AppShell from "@/components/AppShell";
 import LivingField from "@/components/LivingField";
 import TimeRibbon from "@/components/TimeRibbon";
-import { localPrefs, PREFS_CHANGE_EVENT } from "@/lib/prefs";
+import CalendarMiniMonth from "@/components/CalendarMiniMonth";
 import PlatformFilters from "@/components/PlatformFilters";
 import ContestSectionComponent from "@/components/ContestSection";
 import StatusBar from "@/components/StatusBar";
@@ -37,13 +43,9 @@ import { EstimatedDataBanner, NotifDisclaimer } from "@/components/Banners";
 import { SectionSkeleton, ErrorState } from "@/components/LoadingStates";
 import HeroCard from "@/components/HeroCard";
 import PlatformMarquee from "@/components/PlatformMarquee";
-import CommandPalette from "@/components/CommandPalette";
-import TzPicker from "@/components/TzPicker";
 import ContestMode from "@/components/ContestMode";
-import StreakCard from "@/components/StreakCard";
-import { RefreshCw, Sun, Moon, Terminal, Volume2, VolumeX, Bell } from "lucide-react";
+import PlatformLogo from "@/components/PlatformLogo";
 
-// ─── Constants ────────────────────────────────────────────────────────────────
 const SECTIONS: ContestSection[] = [
   "live",
   "today",
@@ -52,185 +54,44 @@ const SECTIONS: ContestSection[] = [
   "later",
   "long-running",
 ];
-const STORAGE_THEME = "cb-theme";
-const STORAGE_SOUND = "cb-sound";
 
-const UI_PREFS_EVENT = "cb-ui-prefs-change";
-
-function notifyUiPrefs(): void {
-  if (typeof window !== "undefined") {
-    window.dispatchEvent(new Event(UI_PREFS_EVENT));
-  }
-}
-
-function subscribeClientPrefs(listener: () => void): () => void {
-  if (typeof window === "undefined") return () => {};
-  window.addEventListener(PREFS_CHANGE_EVENT, listener);
-  window.addEventListener(UI_PREFS_EVENT, listener);
-  window.addEventListener("storage", listener);
-  return () => {
-    window.removeEventListener(PREFS_CHANGE_EVENT, listener);
-    window.removeEventListener(UI_PREFS_EVENT, listener);
-    window.removeEventListener("storage", listener);
-  };
-}
-
-// ─── Theme helpers ─────────────────────────────────────────────────────────────
-function applyTheme(theme: "dark" | "light", x?: number, y?: number) {
-  const next = document.documentElement;
-  if (
-    document.startViewTransition &&
-    window.matchMedia("(prefers-reduced-motion: no-preference)").matches
-  ) {
-    if (x !== undefined && y !== undefined) {
-      next.style.setProperty("--vt-x", `${x}px`);
-      next.style.setProperty("--vt-y", `${y}px`);
-    }
-    document.startViewTransition(() => {
-      next.setAttribute("data-theme", theme);
-    });
-  } else {
-    next.setAttribute("data-theme", theme);
-  }
-  try {
-    localStorage.setItem(STORAGE_THEME, theme);
-    notifyUiPrefs();
-  } catch {}
-}
-
-function getInitialTheme(): "dark" | "light" {
-  if (typeof window === "undefined") return "dark";
-  try {
-    const s = localStorage.getItem(STORAGE_THEME);
-    if (s === "dark" || s === "light") return s;
-  } catch {}
-  return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
-}
-
-// ─── Fetcher with server clock calibration ────────────────────────────────────
-async function contestsFetcher(url: string): Promise<ApiResponse> {
-  const requestStartLocalMs = Date.now();
-  const res = await fetch(url);
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  const json = (await res.json()) as ApiResponse;
-  const responseEndLocalMs = Date.now();
-
-  calibrateServerClock({
-    serverTimeMs: json.serverTime,
-    dateHeader: res.headers.get("Date"),
-    requestStartLocalMs,
-    responseEndLocalMs,
-  });
-
-  return json;
-}
-
-// ─── Toast system ─────────────────────────────────────────────────────────────
 interface Toast {
   id: string;
   message: string;
   type: "info" | "roast";
 }
 
-// ─── Component ────────────────────────────────────────────────────────────────
 export default function HomePage() {
-  const nowMs = useNow();
-  const mounted = nowMs !== null;
-
   const {
     data,
     error: swrError,
     isLoading,
     isValidating,
     mutate,
-  } = useSWR<ApiResponse>("/api/contests", contestsFetcher, {
-    refreshInterval: 60_000,
-    revalidateOnFocus: true,
-    revalidateOnReconnect: true,
-    dedupingInterval: 2_000,
-    focusThrottleInterval: 2_000,
-  });
+    nowMs,
+    mounted,
+    activeContests,
+    availablePlatforms,
+  } = useContestData();
 
-  const platformsJson = useSyncExternalStore(
-    subscribeClientPrefs,
-    () => JSON.stringify(localPrefs.getSelectedPlatforms()),
-    () => "[]"
-  );
-  const selectedPlatforms = useMemo(
-    () => JSON.parse(platformsJson) as string[],
-    [platformsJson]
-  );
-  const setSelectedPlatforms = useCallback((platforms: string[]) => {
-    localPrefs.setSelectedPlatforms(platforms);
-  }, []);
+  const {
+    timezone,
+    selectedPlatforms,
+    setSelectedPlatforms,
+    notifScheduled,
+    favoritesSet,
+    mutedSet,
+    soundOn,
+    toggleFavorite,
+    toggleMute,
+    scheduleNotification,
+  } = useClientPrefs();
 
-  const timezone = useSyncExternalStore(
-    subscribeClientPrefs,
-    () => {
-      const stored = localPrefs.getTimezone();
-      return stored ? normalizeTimezone(stored) : detectTimezone();
-    },
-    () => "Asia/Kolkata"
-  );
-  const setTimezone = useCallback((tz: string) => {
-    localPrefs.setTimezone(normalizeTimezone(tz));
-  }, []);
-
-  const remindersJson = useSyncExternalStore(
-    subscribeClientPrefs,
-    () => JSON.stringify(localPrefs.getReminders()),
-    () => "[]"
-  );
-  const notifScheduled = useMemo(
-    () => new Set(JSON.parse(remindersJson) as string[]),
-    [remindersJson]
-  );
-
-  const theme = useSyncExternalStore<"dark" | "light">(
-    subscribeClientPrefs,
-    () => getInitialTheme(),
-    () => "dark"
-  );
-
-  const [cmdOpen, setCmdOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [mobileTab, setMobileTab] = useState<"upcoming" | "timeline">("upcoming");
   const [strikeSeq, setStrikeSeq] = useState(0);
   const [highlightedContestId, setHighlightedContestId] = useState<string | null>(null);
-  const soundRaw = useSyncExternalStore(
-    subscribeClientPrefs,
-    () => {
-      try {
-        return localStorage.getItem(STORAGE_SOUND) === "true" ? "true" : "false";
-      } catch {
-        return "false";
-      }
-    },
-    () => "false"
-  );
-  const soundOn = soundRaw === "true";
-
-  const mutedJson = useSyncExternalStore(
-    subscribeClientPrefs,
-    () => JSON.stringify(localPrefs.getMutedContests()),
-    () => "[]"
-  );
-  const mutedSet = useMemo(
-    () => new Set(JSON.parse(mutedJson) as string[]),
-    [mutedJson]
-  );
-
   const [contestModeContest, setContestModeContest] = useState<Contest | null>(null);
-  const attendanceJson = useSyncExternalStore(
-    subscribeClientPrefs,
-    () => JSON.stringify(loadAttendance()),
-    () => '{"going":[],"attended":[]}'
-  );
-  const attendance = useMemo(
-    () => JSON.parse(attendanceJson) as { going: string[]; attended: string[] },
-    [attendanceJson]
-  );
-  const attendedSet = useMemo(() => new Set(attendance.attended), [attendance.attended]);
-  const streak = attendance.attended.length;
-
   const [toasts, setToasts] = useState<Toast[]>([]);
 
   const seenUpcomingRef = useRef<Set<string>>(new Set());
@@ -238,19 +99,19 @@ export default function HomePage() {
   const toastFired1h = useRef<Set<string>>(new Set());
   const toastFired10m = useRef<Set<string>>(new Set());
 
-  const addToast = useCallback((message: string, type: "info" | "roast") => {
+  const addToast = useCallback((message: string, type: "info" | "roast" = "info") => {
     const id = `toast-${Date.now()}`;
     setToasts((prev) => [...prev, { id, message, type }]);
     setTimeout(() => setToasts((prev) => prev.filter((t) => t.id !== id)), 6000);
   }, []);
 
-  // ─── Bell Physics single strike on contest transition to Live + sound alerts ─
+  // Bell Physics strike strictly for confirmed non-muted live transitions
   useEffect(() => {
     if (!data || nowMs === null) return;
 
     let shouldStrike = false;
     for (const c of data.contests) {
-      if (mutedSet.has(c.id)) continue;
+      if (mutedSet.has(c.id) || !canNotifyContest(c)) continue;
       if (nowMs < c.startMs) {
         seenUpcomingRef.current.add(c.id);
       } else if (
@@ -271,7 +132,7 @@ export default function HomePage() {
 
     if (soundOn) {
       for (const c of data.contests) {
-        if (mutedSet.has(c.id)) continue;
+        if (mutedSet.has(c.id) || !canNotifyContest(c)) continue;
         const diff = c.startMs - nowMs;
         if (
           diff > 0 &&
@@ -303,7 +164,7 @@ export default function HomePage() {
     }
   }, [data, nowMs, soundOn, mutedSet, addToast]);
 
-  // ─── Tab title + favicon countdown (driven by shared clock) ──────────────────
+  // Tab title + favicon countdown
   useEffect(() => {
     if (!data || nowMs === null) return;
 
@@ -339,120 +200,47 @@ export default function HomePage() {
     };
   }, []);
 
-  // ─── Keyboard shortcuts ──────────────────────────────────────────────────────
-  useEffect(() => {
-    const handler = (e: KeyboardEvent) => {
-      const meta = e.metaKey || e.ctrlKey;
-      if (meta && e.key === "k") {
-        e.preventDefault();
-        setCmdOpen((v) => !v);
-      }
-      if (e.key === "Escape") {
-        setCmdOpen(false);
-        setContestModeContest(null);
-      }
-    };
-    window.addEventListener("keydown", handler);
-    return () => window.removeEventListener("keydown", handler);
-  }, []);
-
-  // ─── Theme toggle ─────────────────────────────────────────────────────────────
-  const toggleTheme = useCallback(
-    (e: React.MouseEvent<HTMLButtonElement>) => {
-      const next = theme === "dark" ? "light" : "dark";
-      applyTheme(next, e.clientX, e.clientY);
+  const handleScheduleNotif = useCallback(
+    (contest: Contest) => {
+      void scheduleNotification(
+        contest,
+        (msg) => addToast(msg, "info"),
+        () => setStrikeSeq((s) => s + 1)
+      );
     },
-    [theme]
+    [scheduleNotification, addToast]
   );
 
-  // ─── Notification scheduling ──────────────────────────────────────────────────
-  const handleScheduleNotif = useCallback(async (contest: Contest) => {
-    if (typeof window === "undefined" || !("Notification" in window)) {
-      addToast("Browser notifications aren't supported. Use Calendar or .ics.", "info");
-      return;
-    }
-    let perm = Notification.permission;
-    if (perm === "default") perm = await Notification.requestPermission();
-    if (perm !== "granted") {
-      addToast("Notifications blocked — use Calendar or .ics reminders.", "info");
-      return;
-    }
-    const start = contest.startMs ?? Date.parse(contest.startTime);
-    const now = Date.now();
-    let scheduled = false;
-
-    const schedule = (delay: number, title: string, body: string) => {
-      if (delay > 0) {
-        setTimeout(() => {
-          new Notification(title, {
-            body,
-            icon: BRAND_LOGOS.icon192,
-            tag: `${contest.id}-${delay}`,
-          });
-        }, delay);
-        scheduled = true;
-      }
-    };
-
-    schedule(
-      start - 24 * 3600 * 1000 - now,
-      `Tomorrow: ${contest.name}`,
-      `${contest.platform} contest is tomorrow.`
-    );
-    schedule(
-      start - 15 * 60 * 1000 - now,
-      `Starting soon: ${contest.name}`,
-      `${contest.platform} contest starts in 15 minutes!`
-    );
-
-    if (scheduled) {
-      localPrefs.addReminder(contest.id);
-      setStrikeSeq((s) => s + 1);
-    } else {
-      addToast("Contest starts in under 15 minutes — check it live!", "info");
-    }
-  }, [addToast]);
-
-  // ─── Mute & Focus Mode handlers ───────────────────────────────────────────────
-  const handleToggleMute = useCallback((contest: Contest) => {
-    localPrefs.toggleMutedContest(contest.id);
-    notifyUiPrefs();
-  }, []);
-
-  const handleContestMode = useCallback((contest: Contest) => {
-    setContestModeContest(contest);
-  }, []);
-
-  // ─── Filter + group contests (live-reactive, drops ended contests) ────────────
-  const rawContests = data?.contests ?? [];
   const effectiveNow = nowMs ?? data?.serverTime ?? 0;
-  const activeContests =
-    nowMs !== null
-      ? rawContests.filter((c) => c.endMs > nowMs)
-      : rawContests;
 
-  const activePlatformSet = new Set(activeContests.map((c) => c.platform));
-  const availablePlatforms = [
-    ...ALL_PLATFORMS.filter((p) => activePlatformSet.has(p)),
-    ...Array.from(activePlatformSet).filter(
-      (p) => !(ALL_PLATFORMS as readonly string[]).includes(p)
-    ),
-  ];
+  const filtered = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return activeContests.filter((c) => {
+      if (selectedPlatforms.length > 0 && !selectedPlatforms.includes(c.platform)) {
+        return false;
+      }
+      if (q) {
+        return (
+          c.name.toLowerCase().includes(q) ||
+          c.platform.toLowerCase().includes(q)
+        );
+      }
+      return true;
+    });
+  }, [activeContests, selectedPlatforms, searchQuery]);
 
-  const filtered =
-    selectedPlatforms.length === 0
-      ? activeContests
-      : activeContests.filter((c) => selectedPlatforms.includes(c.platform));
-
-  const grouped = SECTIONS.reduce(
-    (acc, s) => {
-      acc[s] = filtered.filter((c) => categorizeContest(c, timezone, effectiveNow) === s);
-      return acc;
-    },
-    {} as Record<ContestSection, Contest[]>
+  const grouped = useMemo(
+    () =>
+      SECTIONS.reduce(
+        (acc, s) => {
+          acc[s] = filtered.filter((c) => categorizeContest(c, timezone, effectiveNow) === s);
+          return acc;
+        },
+        {} as Record<ContestSection, Contest[]>
+      ),
+    [filtered, timezone, effectiveNow]
   );
 
-  // Hero ranking using pure priority engine
   const heroRanking = rankHeroContests(activeContests, {
     nowMs: effectiveNow,
     selectedPlatforms,
@@ -467,7 +255,6 @@ export default function HomePage() {
   const errorMessage = swrError
     ? "Some platforms are temporarily unavailable. Refresh to retry."
     : null;
-  const zoneLabel = mounted ? getZoneAbbr(timezone) : "IST";
 
   const tension = useMemo(
     () =>
@@ -479,7 +266,8 @@ export default function HomePage() {
     [filtered, mutedSet, nowMs, notifScheduled]
   );
 
-  // ─── Render ───────────────────────────────────────────────────────────────────
+  const focusCandidate = heroRanking.primary ?? activeContests[0] ?? null;
+
   return (
     <ViewTransition
       enter={{
@@ -496,7 +284,6 @@ export default function HomePage() {
     >
       <LivingField tension={tension} />
 
-      {/* Focus Mode overlay */}
       {contestModeContest && (
         <ContestMode
           contest={contestModeContest}
@@ -506,186 +293,160 @@ export default function HomePage() {
         />
       )}
 
-      {/* ─── Command palette ──────────────────────────────────────────────────── */}
-      <CommandPalette
-        isOpen={cmdOpen}
-        onClose={() => setCmdOpen(false)}
-        selectedPlatforms={selectedPlatforms}
-        onSelectPlatform={setSelectedPlatforms}
-        platforms={availablePlatforms.length > 0 ? availablePlatforms : ALL_PLATFORMS}
-      />
-
-      {/* ─── Header ───────────────────────────────────────────────────────────── */}
-      <header className="site-header" role="banner">
-        <div
-          className="container flex items-center gap-2 sm:gap-4 safe-x"
-          style={{ height: 56 }}
-        >
-          {/* Logo — Signature 3 Bell Physics spring pendulum + strike */}
-          <Link
-            href="/"
-            className="bell-logo flex-shrink-0"
-            aria-label="ContestBell — home"
-          >
-            <BrandLogo variant="header" strikeSeq={strikeSeq} />
-          </Link>
-
-          {/* Live badge */}
-          {liveCount > 0 && mounted && (
-            <span
-              role="status"
-              className="status-pill ok hidden sm:inline-flex"
-              aria-live="polite"
-              aria-label={`${liveCount} contest${liveCount > 1 ? "s" : ""} live now`}
-            >
-              <span className="live-dot" style={{ width: 6, height: 6 }} aria-hidden="true" />
-              {liveCount} live
-            </span>
-          )}
-
-          {/* Streak badge */}
-          {streak > 0 && mounted && (
-            <span
-              className="hidden sm:inline-flex items-center gap-1 text-[11px] font-mono"
-              style={{ color: "var(--amber)", fontFamily: "var(--font-mono)" }}
-              title={`${streak} contests attended`}
-            >
-              🔥 {streak}
-            </span>
-          )}
-
-          {/* Spacer */}
-          <div style={{ flex: 1 }} />
-
-          {/* Controls */}
-          <div className="flex items-center gap-1.5 sm:gap-2">
-            {/* Share streak card */}
-            {streak > 0 && mounted && (
-              <div className="hidden sm:block">
-                <StreakCard streak={streak} attended={attendedSet.size} />
-              </div>
-            )}
-
-            {/* Command palette trigger */}
-            <button
-              className="btn-ghost hidden sm:inline-flex"
-              onClick={() => setCmdOpen(true)}
-              aria-label="Ctrl K — Open command palette"
-              title="Ctrl K"
-              style={{ fontFamily: "var(--font-mono)", fontSize: "0.75rem" }}
-            >
-              <Terminal size={13} aria-hidden="true" />
-              <span>Ctrl K</span>
-            </button>
-            <button
-              className="btn-icon sm:hidden"
-              onClick={() => setCmdOpen(true)}
-              aria-label="Open command palette"
-            >
-              <Terminal size={15} />
-            </button>
-
-            {/* Sound toggle */}
-            <button
-              className="btn-icon"
-              onClick={() => {
-                try {
-                  localStorage.setItem(STORAGE_SOUND, String(!soundOn));
-                  notifyUiPrefs();
-                } catch {}
-              }}
-              aria-label={soundOn ? "Mute sound" : "Enable bell sound"}
-              title={soundOn ? "Sound on" : "Sound off"}
-            >
-              {soundOn ? <Volume2 size={14} /> : <VolumeX size={14} />}
-            </button>
-
-            {/* Timezone picker */}
-            {mounted && <TzPicker value={timezone} onChange={setTimezone} />}
-
-            {/* Refresh */}
-            <button
-              className="btn-icon"
-              onClick={() => void mutate()}
-              disabled={isValidating}
-              aria-label="Refresh contests"
-            >
-              <RefreshCw
-                size={14}
-                aria-hidden="true"
-                style={{ animation: isValidating ? "spin 1s linear infinite" : "none" }}
-              />
-            </button>
-
-            {/* Theme toggle */}
-            <button
-              className="theme-toggle"
-              onClick={toggleTheme}
-              aria-label={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"}
-            >
-              {theme === "dark" ? (
-                <Sun size={15} aria-hidden="true" />
-              ) : (
-                <Moon size={15} aria-hidden="true" />
-              )}
-            </button>
-          </div>
-        </div>
-      </header>
-
-      {/* ─── Main ─────────────────────────────────────────────────────────────── */}
-      <main
-        className="container safe-x relative z-10"
-        style={{ paddingTop: 28, paddingBottom: 64 }}
+      <AppShell
+        strikeSeq={strikeSeq}
+        liveCount={liveCount}
+        availablePlatforms={availablePlatforms}
+        onRefresh={() => void mutate()}
+        isRefreshing={isValidating}
+        mounted={mounted}
       >
-        {/* Platform marquee */}
-        <div style={{ marginBottom: 24 }}>
-          <PlatformMarquee platforms={availablePlatforms} />
-        </div>
+        {/* Welcome Header & Honest Live Telemetry */}
+        <section className="mb-6" aria-label="Dashboard overview">
+          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 mb-4">
+            <div>
+              <h1 className="h1 mb-1">Command Center</h1>
+              <p className="text-xs sm:text-sm" style={{ color: "var(--text-secondary)" }}>
+                Signed-out local workspace &middot; Track upcoming rounds, star favorites, and enter Focus Mode.
+              </p>
+            </div>
+            {data && mounted && (
+              <StatusBar
+                primary={data.status.primary}
+                supplemental={data.status.supplemental}
+                cachedAt={data.cachedAt}
+              />
+            )}
+          </div>
 
-        {/* Hero card — priority-ranked next up (client-rendered to avoid hydration mismatch) */}
-        {!loading && heroRanking.primary && mounted && (
-          <HeroCard
-            contest={heroRanking.primary}
-            reason={heroRanking.reason}
-            tz={timezone}
-            onContestMode={handleContestMode}
-          />
-        )}
+          {data && (
+            <div className="grid grid-cols-3 gap-2.5 sm:gap-3">
+              <div className="detail-stat-card !py-3">
+                <span className="detail-stat-label">Upcoming</span>
+                <p className="detail-stat-value text-lg">{activeContests.length}</p>
+              </div>
+              <div className="detail-stat-card !py-3">
+                <span className="detail-stat-label">Live Now</span>
+                <p
+                  className="detail-stat-value text-lg"
+                  style={{ color: liveCount > 0 ? "var(--live-text)" : "var(--text-primary)" }}
+                >
+                  {liveCount}
+                </p>
+              </div>
+              <div className="detail-stat-card !py-3">
+                <span className="detail-stat-label">Platforms</span>
+                <p className="detail-stat-value text-lg">{availablePlatforms.length}</p>
+              </div>
+            </div>
+          )}
+        </section>
 
-        {/* Signature 1: Interactive scrubbable Time Ribbon */}
-        {!loading && mounted && filtered.length > 0 && (
-          <TimeRibbon
-            contests={filtered}
-            tz={timezone}
-            nowMs={nowMs}
-            highlightedContestId={highlightedContestId}
-            onHoverContest={setHighlightedContestId}
-            notifScheduled={notifScheduled}
-            onScheduleNotif={handleScheduleNotif}
-          />
-        )}
-
-        {/* Hero skeleton */}
+        {/* Top Workspace: Featured Contest + Focus Mode & Quick Actions */}
         {loading && (
           <div
-            className="hero-card"
-            style={{ marginBottom: 32, minHeight: 200 }}
+            className="hero-card mb-6"
+            style={{ minHeight: 200 }}
             aria-hidden="true"
           >
-            <div className="skeleton" style={{ width: 100, height: 12, marginBottom: 16 }} />
+            <div className="skeleton" style={{ width: 110, height: 12, marginBottom: 16 }} />
             <div className="skeleton" style={{ width: "60%", height: 28, marginBottom: 24 }} />
-            <div className="skeleton" style={{ width: 80, height: 36, marginBottom: 20 }} />
-            <div className="flex gap-3">
-              <div className="skeleton" style={{ width: 110, height: 36, borderRadius: 4 }} />
-              <div className="skeleton" style={{ width: 90, height: 36, borderRadius: 4 }} />
+            <div className="skeleton" style={{ width: 120, height: 36, marginBottom: 20 }} />
+          </div>
+        )}
+
+        {!loading && heroRanking.primary && mounted && (
+          <div className="grid grid-cols-1 xl:grid-cols-3 gap-4 mb-6 items-stretch">
+            <div className="xl:col-span-2 flex flex-col">
+              <HeroCard
+                contest={heroRanking.primary}
+                reason={heroRanking.reason}
+                tz={timezone}
+                notifScheduled={notifScheduled}
+                onScheduleNotif={handleScheduleNotif}
+                onContestMode={setContestModeContest}
+              />
+            </div>
+
+            {/* Focus Mode Launcher + Quick Actions */}
+            <div className="flex flex-col gap-3">
+              {focusCandidate && (
+                <section
+                  className="detail-stat-card flex-1 flex flex-col justify-between"
+                  aria-label="Focus Mode launcher"
+                >
+                  <div>
+                    <div className="flex items-center justify-between gap-2 mb-2">
+                      <span className="detail-stat-label !mb-0 inline-flex items-center gap-1.5">
+                        <Crosshair size={12} aria-hidden="true" />
+                        Focus Mode
+                      </span>
+                      <span className="badge-estimated">READY</span>
+                    </div>
+                    <div className="flex items-center gap-2.5 mb-2">
+                      <PlatformLogo platform={focusCandidate.platform} size={28} />
+                      <div className="min-w-0">
+                        <p
+                          className="text-sm font-semibold truncate"
+                          style={{ fontFamily: "var(--font-heading)", color: "var(--text-primary)" }}
+                        >
+                          {focusCandidate.name}
+                        </p>
+                        <p className="text-[11px] font-mono" style={{ color: "var(--text-muted)" }}>
+                          {formatDisplayTime(focusCandidate.startMs, timezone)} &middot;{" "}
+                          {formatDuration(focusCandidate.durationSec)}
+                        </p>
+                      </div>
+                    </div>
+                    <p className="text-xs leading-relaxed mb-3" style={{ color: "var(--text-muted)" }}>
+                      Distraction-free contest clock. Prep checklists and focus audio ship in Run 3.
+                    </p>
+                  </div>
+
+                  <button
+                    type="button"
+                    className="btn-primary w-full justify-center"
+                    onClick={() => setContestModeContest(focusCandidate)}
+                  >
+                    <Crosshair size={14} aria-hidden="true" />
+                    <span>Open Focus Mode</span>
+                  </button>
+                </section>
+              )}
+
+              <section className="detail-stat-card" aria-label="Quick actions">
+                <span className="detail-stat-label">Quick Actions</span>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    className="btn-ghost justify-start text-xs"
+                    disabled={!focusCandidate}
+                    onClick={() => focusCandidate && downloadICS(focusCandidate)}
+                  >
+                    <Download size={12} aria-hidden="true" />
+                    <span>Export .ics</span>
+                  </button>
+                  <Link href="/reminders" prefetch={false} className="btn-ghost justify-start text-xs">
+                    <Bell size={12} aria-hidden="true" />
+                    <span>Reminders ({notifScheduled.size})</span>
+                  </Link>
+                  <Link href="/favorites" prefetch={false} className="btn-ghost justify-start text-xs">
+                    <Star size={12} aria-hidden="true" />
+                    <span>Favorites ({favoritesSet.size})</span>
+                  </Link>
+                  <Link href="/calendar" prefetch={false} className="btn-ghost justify-start text-xs">
+                    <CalendarPlus size={12} aria-hidden="true" />
+                    <span>Calendar</span>
+                  </Link>
+                </div>
+              </section>
             </div>
           </div>
         )}
 
         {/* Banners */}
         {data && (
-          <div style={{ display: "flex", flexDirection: "column", gap: 10, marginBottom: 24 }}>
+          <div className="flex flex-col gap-2.5 mb-6">
             <EstimatedDataBanner show={hasEstimated} />
             {hasError && (
               <div
@@ -707,24 +468,42 @@ export default function HomePage() {
           </div>
         )}
 
-        {/* ─── Toolbar row ────────────────────────────────────────────────────── */}
-        <div style={{ marginBottom: 24 }}>
-          <div
-            className="flex items-center gap-3 flex-wrap"
-            style={{ marginBottom: 14 }}
-          >
-            <span
-              className="text-[10px] font-mono uppercase tracking-widest"
-              style={{ color: "var(--text-muted)", fontFamily: "var(--font-mono)" }}
-            >
-              Filter
-            </span>
+        {/* Single-list Platform Marquee */}
+        <div className="mb-6">
+          <PlatformMarquee platforms={availablePlatforms} />
+        </div>
+
+        {/* Upcoming Filters + Inline Search */}
+        <section className="mb-5" aria-label="Filter upcoming contests">
+          <div className="flex flex-col sm:flex-row sm:items-center gap-3 mb-3">
+            <div className="relative flex-1 max-w-sm">
+              <Search
+                size={13}
+                aria-hidden="true"
+                className="absolute left-3 top-1/2 -translate-y-1/2"
+                style={{ color: "var(--text-muted)" }}
+              />
+              <input
+                type="search"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Filter contests by name or platform…"
+                aria-label="Filter contests by name or platform"
+                className="w-full pl-8 pr-3 py-1.5 rounded text-xs font-mono border outline-none focus:border-[var(--accent-primary)]"
+                style={{
+                  background: "var(--bg-raised)",
+                  borderColor: "var(--border)",
+                  color: "var(--text-primary)",
+                }}
+              />
+            </div>
+
             {data && (
               <span
-                className="ml-auto mono-sm"
+                className="sm:ml-auto mono-sm"
                 style={{
                   fontFamily: "var(--font-mono)",
-                  fontSize: "0.7rem",
+                  fontSize: "0.75rem",
                   color: "var(--text-muted)",
                 }}
               >
@@ -733,27 +512,50 @@ export default function HomePage() {
               </span>
             )}
           </div>
+
           <PlatformFilters
             selected={selectedPlatforms}
             onChange={setSelectedPlatforms}
             platforms={availablePlatforms}
           />
+        </section>
+
+        {/* Mobile Tab Switcher: List vs Timeline (< 768px) */}
+        <div
+          className="flex md:hidden items-center gap-2 mb-4 p-1 rounded-md border"
+          style={{ background: "var(--bg-raised)", borderColor: "var(--border)" }}
+          role="tablist"
+          aria-label="Mobile schedule view"
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mobileTab === "upcoming"}
+            onClick={() => setMobileTab("upcoming")}
+            className={`flex-1 py-1.5 px-3 rounded text-xs font-semibold inline-flex items-center justify-center gap-1.5 ${
+              mobileTab === "upcoming" ? "btn-primary !min-h-[32px]" : "text-[var(--text-secondary)]"
+            }`}
+          >
+            <ListChecks size={13} aria-hidden="true" />
+            <span>Upcoming</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mobileTab === "timeline"}
+            onClick={() => setMobileTab("timeline")}
+            className={`flex-1 py-1.5 px-3 rounded text-xs font-semibold inline-flex items-center justify-center gap-1.5 ${
+              mobileTab === "timeline" ? "btn-primary !min-h-[32px]" : "text-[var(--text-secondary)]"
+            }`}
+          >
+            <CalendarPlus size={13} aria-hidden="true" />
+            <span>Timeline</span>
+          </button>
         </div>
 
-        {/* Status bar */}
-        {data && mounted && (
-          <div style={{ marginBottom: 32 }}>
-            <StatusBar
-              primary={data.status.primary}
-              supplemental={data.status.supplemental}
-              cachedAt={data.cachedAt}
-            />
-          </div>
-        )}
-
-        {/* ─── Content ─────────────────────────────────────────────────────────── */}
+        {/* Loading / Error */}
         {loading && (
-          <div style={{ display: "flex", flexDirection: "column", gap: 32 }}>
+          <div className="flex flex-col gap-8">
             <SectionSkeleton count={3} />
             <SectionSkeleton count={4} />
           </div>
@@ -764,73 +566,76 @@ export default function HomePage() {
         )}
 
         {data && mounted && (
-          <div style={{ display: "flex", flexDirection: "column", gap: 40 }}>
-            {SECTIONS.map((section) => (
-              <ContestSectionComponent
-                key={section}
-                section={section}
-                contests={grouped[section] ?? []}
-                tz={timezone}
-                notifScheduled={notifScheduled}
-                onScheduleNotif={handleScheduleNotif}
-                mutedSet={mutedSet}
-                onToggleMute={handleToggleMute}
-                highlightedContestId={highlightedContestId}
-                onHoverContest={setHighlightedContestId}
-                onContestMode={handleContestMode}
-              />
-            ))}
-          </div>
+          <>
+            {/* Upcoming Contest Sections (always visible on md+, gated by tab on mobile) */}
+            <div className={mobileTab === "upcoming" ? "block" : "hidden md:block"}>
+              <div className="flex flex-col gap-10">
+                {SECTIONS.map((section) => (
+                  <ContestSectionComponent
+                    key={section}
+                    section={section}
+                    contests={grouped[section] ?? []}
+                    tz={timezone}
+                    notifScheduled={notifScheduled}
+                    onScheduleNotif={handleScheduleNotif}
+                    favoritesSet={favoritesSet}
+                    onToggleFavorite={toggleFavorite}
+                    mutedSet={mutedSet}
+                    onToggleMute={toggleMute}
+                    highlightedContestId={highlightedContestId}
+                    onHoverContest={setHighlightedContestId}
+                    onContestMode={setContestModeContest}
+                  />
+                ))}
+              </div>
+            </div>
+
+            {/* Secondary Bottom Band: Time Ribbon (below list on md+, Timeline tab on mobile) + Mini-Month */}
+            {filtered.length > 0 && (
+              <div
+                className={`mt-10 grid grid-cols-1 xl:grid-cols-3 gap-4 items-start ${
+                  mobileTab === "timeline" ? "block" : "hidden md:grid"
+                }`}
+              >
+                <div className="xl:col-span-2">
+                  <TimeRibbon
+                    contests={filtered}
+                    tz={timezone}
+                    nowMs={nowMs}
+                    highlightedContestId={highlightedContestId}
+                    onHoverContest={setHighlightedContestId}
+                    notifScheduled={notifScheduled}
+                    onScheduleNotif={handleScheduleNotif}
+                  />
+                </div>
+                <div>
+                  <CalendarMiniMonth
+                    contests={activeContests}
+                    tz={timezone}
+                    nowMs={nowMs}
+                  />
+                </div>
+              </div>
+            )}
+          </>
         )}
 
-        {/* Show skeleton while timezone not yet mounted */}
         {data && !mounted && (
-          <div style={{ display: "flex", flexDirection: "column", gap: 32 }}>
+          <div className="flex flex-col gap-8">
             <SectionSkeleton count={4} />
           </div>
         )}
-      </main>
+      </AppShell>
 
-      {/* ─── Footer ───────────────────────────────────────────────────────────── */}
-      <footer
-        className="border-hairline-t safe-x"
-        style={{ padding: "20px 0 max(20px, env(safe-area-inset-bottom))" }}
-        role="contentinfo"
-      >
-        <div className="container flex flex-col sm:flex-row items-center justify-between gap-3">
-          <Link href="/" aria-label="ContestBell">
-            <BrandLogo variant="footer" />
-          </Link>
-          <p
-            className="text-xs text-center"
-            style={{ color: "var(--text-muted)", fontFamily: "var(--font-mono)" }}
-          >
-            All times shown in{" "}
-            <span style={{ color: "var(--text-amber)" }}>{zoneLabel}</span> · Refreshes every 60s
-          </p>
-          <Link
-            href="/about"
-            style={{
-              color: "var(--text-muted)",
-              fontFamily: "var(--font-mono)",
-              fontSize: "0.7rem",
-              textDecoration: "underline",
-            }}
-          >
-            About & data sources
-          </Link>
-        </div>
-      </footer>
-
-      {/* ─── Toast notifications ───────────────────────────────────────────────── */}
+      {/* Toasts */}
       <div
         role="region"
         aria-live="polite"
         aria-label="Notifications"
         style={{
           position: "fixed",
-          bottom: 24,
-          right: 24,
+          bottom: 72,
+          right: 20,
           zIndex: 600,
           display: "flex",
           flexDirection: "column",
@@ -843,18 +648,14 @@ export default function HomePage() {
             key={toast.id}
             role="alert"
             style={{
-              background:
-                toast.type === "roast" ? "rgba(30,10,5,0.95)" : "var(--bg-raised)",
-              border: `1px solid ${
-                toast.type === "roast" ? "var(--border-amber)" : "var(--border-hover)"
-              }`,
+              background: "var(--bg-raised)",
+              border: "1px solid var(--border-accent)",
               borderRadius: "var(--radius-md)",
               padding: "12px 16px",
               fontFamily: "var(--font-ui)",
               fontSize: "0.875rem",
               color: "var(--text-primary)",
               boxShadow: "0 8px 32px rgba(0,0,0,0.4)",
-              animation: "slide-in-toast 0.25s var(--ease-out-expo) both",
             }}
           >
             {toast.message}
@@ -862,13 +663,8 @@ export default function HomePage() {
         ))}
       </div>
 
-      {/* Spin keyframe for RefreshCw + toast slide-in */}
       <style>{`
         @keyframes spin { to { transform: rotate(360deg); } }
-        @keyframes slide-in-toast {
-          from { transform: translateX(110%); opacity: 0; }
-          to   { transform: translateX(0);    opacity: 1; }
-        }
       `}</style>
     </ViewTransition>
   );

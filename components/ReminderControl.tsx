@@ -9,6 +9,7 @@ import {
   PREFS_CHANGE_EVENT,
   REMINDER_CHIP_OFFSETS,
   ReminderLeadOffset,
+  canNotifyContest,
   localPrefs,
 } from "@/lib/prefs";
 import { SPRINGS } from "@/lib/motion";
@@ -47,6 +48,35 @@ export default function ReminderControl({
   );
   const activeOffsets: ReminderLeadOffset[] = JSON.parse(offsetsJson);
 
+  // EST. contests never trigger notifications
+  if (!canNotifyContest(contest)) {
+    if (variant === "icon") {
+      return (
+        <button
+          type="button"
+          className={`btn-icon opacity-50 cursor-not-allowed ${className}`}
+          disabled
+          aria-label={`Notifications disabled for estimated contest ${contest.name}`}
+          title="Estimated contest — notifications off until confirmed"
+        >
+          <BellOff size={13} />
+        </button>
+      );
+    }
+    return (
+      <button
+        type="button"
+        className={`btn-ghost opacity-60 cursor-not-allowed ${className}`}
+        disabled
+        aria-label={`Notifications disabled for estimated contest ${contest.name}`}
+        title="Estimated contest — notifications off until confirmed"
+      >
+        <BellOff size={13} aria-hidden="true" />
+        <span>EST. no alerts</span>
+      </button>
+    );
+  }
+
   // Behind feature flag until background notifications ship: clean honest toggle button
   if (!FEATURE_MULTI_REMINDERS) {
     if (variant === "icon") {
@@ -66,7 +96,7 @@ export default function ReminderControl({
           title={isScheduled ? "Reminder scheduled" : "Remind me"}
           style={
             isScheduled
-              ? { color: "var(--text-amber)", borderColor: "var(--border-amber)" }
+              ? { color: "var(--accent-primary)", borderColor: "var(--border-accent)" }
               : undefined
           }
         >
@@ -92,9 +122,9 @@ export default function ReminderControl({
         style={
           isScheduled
             ? {
-                color: "var(--text-amber)",
-                borderColor: "var(--border-amber)",
-                background: "var(--amber-glow)",
+                color: "var(--accent-primary)",
+                borderColor: "var(--border-accent)",
+                background: "var(--accent-glow)",
               }
             : undefined
         }
@@ -105,7 +135,6 @@ export default function ReminderControl({
     );
   }
 
-  // Flag-enabled chip morph: Remind me -> [1d] [1h] [30m] [10m]
   return (
     <m.div
       layout
@@ -125,7 +154,7 @@ export default function ReminderControl({
             aria-label={`Choose reminder times for ${contest.name}`}
             style={
               activeOffsets.length > 0 || isScheduled
-                ? { color: "var(--text-amber)", borderColor: "var(--border-amber)" }
+                ? { color: "var(--accent-primary)", borderColor: "var(--border-accent)" }
                 : undefined
             }
           >
@@ -146,7 +175,7 @@ export default function ReminderControl({
             transition={SPRINGS.snappy}
             className="inline-flex items-center gap-1 p-1 rounded border"
             style={{
-              borderColor: "var(--border-amber)",
+              borderColor: "var(--border-accent)",
               background: "var(--bg-raised)",
             }}
             role="group"

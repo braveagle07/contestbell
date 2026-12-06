@@ -2,6 +2,7 @@ import { Contest, ContestSource, ContestStatus } from "@/app/types";
 import { classifyContest } from "@/lib/contest-config";
 
 export const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
+export const BIWEEK_MS = 2 * WEEK_MS;
 export const DAY_MS = 24 * 60 * 60 * 1000;
 
 export const FALLBACK_CODECHEF_STARTERS_ANCHOR = {
@@ -16,8 +17,15 @@ export const FALLBACK_LEETCODE_WEEKLY_ANCHOR = {
   startMs: Date.UTC(2026, 1, 22, 2, 30, 0),
 };
 
+export const FALLBACK_LEETCODE_BIWEEKLY_ANCHOR = {
+  number: 198,
+  // Sat 19 Dec 2026 20:00 IST = Sat 19 Dec 2026 14:30:00 UTC (verified against live source)
+  startMs: Date.UTC(2026, 11, 19, 14, 30, 0),
+};
+
 export const CODECHEF_STARTERS_DURATION_SEC = 3 * 3600;
 export const LEETCODE_WEEKLY_DURATION_SEC = 90 * 60;
+export const LEETCODE_BIWEEKLY_DURATION_SEC = 90 * 60;
 
 export interface RawCodeforcesContest {
   id: number;
@@ -80,6 +88,40 @@ function extractSlugFromHref(href: string): string | null {
   }
 }
 
+function hasNonRootPath(href: string): boolean {
+  try {
+    const parsed = new URL(href);
+    if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return false;
+    const clean = parsed.pathname.replace(/\/+$/, "");
+    return clean.length > 0 && clean.toLowerCase() !== "/contests" && clean.toLowerCase() !== "/contest";
+  } catch {
+    return false;
+  }
+}
+
+export function isVerifiedDirectUrl(platform: string, url: string): boolean {
+  if (!url) return false;
+  if (platform === "Codeforces") {
+    return /^https:\/\/codeforces\.com\/contest\/\d+$/.test(url);
+  }
+  if (platform === "LeetCode") {
+    return /^https:\/\/leetcode\.com\/contest\/(weekly|biweekly)-contest-\d+$/.test(url) ||
+      /^https:\/\/leetcode\.com\/contest\/[A-Za-z0-9-]+$/.test(url);
+  }
+  if (platform === "CodeChef") {
+    return /^https:\/\/www\.codechef\.com\/(?!contests$)[A-Za-z0-9_-]+$/.test(url);
+  }
+  if (platform === "AtCoder") {
+    return /^https:\/\/atcoder\.jp\/contests\/[^/?#]+$/.test(url);
+  }
+  return hasNonRootPath(url);
+}
+
+/**
+ * Resolves a verified direct contest URL and external ID.
+ * Never falls back to a platform homepage or an unrelated internal aggregator ID:
+ * if no verified direct URL exists, returns `url: ""` so UI displays "Link unavailable".
+ */
 function resolveDirectLinkAndId(
   platform: string,
   name: string,
@@ -89,17 +131,17 @@ function resolveDirectLinkAndId(
   const href = rawHref.trim();
 
   if (platform === "Codeforces") {
+    // Only extract explicit Codeforces contest numeric ID from href; never use aggregator row ID.
     const match = href.match(/codeforces\.com\/contests?\/(\d+)/i);
-    const cfId = match?.[1] ?? (/^\d+$/.test(fallbackId) ? fallbackId : null);
-    if (cfId) {
+    if (match?.[1]) {
       return {
-        externalId: cfId,
-        url: `https://codeforces.com/contest/${cfId}`,
+        externalId: match[1],
+        url: `https://codeforces.com/contest/${match[1]}`,
       };
     }
     return {
       externalId: fallbackId,
-      url: href || "https://codeforces.com/contests",
+      url: "",
     };
   }
 
@@ -113,9 +155,9 @@ function resolveDirectLinkAndId(
       };
     }
     // Aggregator CodeChef URLs may omit the slash: https://www.codechef.comDSAMONDAY032
-    const codeMatch = href.match(/^https?:\/\/(?:www\.)?codechef\.com\/?([A-Za-z0-9_-]+)/i);
+    const codeMatch = href.match(/^https?:\/\/(?:www\.)?codechef\.com\/?([A-Za-z0-9_-]+)\/?$/i);
     const code = codeMatch?.[1];
-    if (code && code.toLowerCase() !== "contests") {
+    if (code && !["contests", "home", "practice"].includes(code.toLowerCase())) {
       return {
         externalId: code,
         url: `https://www.codechef.com/${code}`,
@@ -123,7 +165,7 @@ function resolveDirectLinkAndId(
     }
     return {
       externalId: fallbackId,
-      url: "https://www.codechef.com/contests",
+      url: "",
     };
   }
 
@@ -144,26 +186,37 @@ function resolveDirectLinkAndId(
         url: `https://leetcode.com/contest/${slug}`,
       };
     }
-    const slug = extractSlugFromHref(href);
+    const directMatch = href.match(/leetcode\.com\/contest\/([^/?#]+)/i);
+    if (directMatch?.[1]) {
+      return {
+        externalId: directMatch[1],
+        url: `https://leetcode.com/contest/${directMatch[1]}`,
+      };
+    }
     return {
-      externalId: slug ?? fallbackId,
-      url: href.startsWith("http") ? href : "https://leetcode.com/contest/",
+      externalId: fallbackId,
+      url: "",
     };
   }
 
   if (platform === "AtCoder") {
     const match = href.match(/atcoder\.jp\/contests\/([^/?#]+)/i);
-    const slug = match?.[1] ?? extractSlugFromHref(href);
+    if (match?.[1]) {
+      return {
+        externalId: match[1],
+        url: `https://atcoder.jp/contests/${match[1]}`,
+      };
+    }
     return {
-      externalId: slug ?? fallbackId,
-      url: href || "https://atcoder.jp/contests/",
+      externalId: fallbackId,
+      url: "",
     };
   }
 
   const slug = extractSlugFromHref(href);
   return {
     externalId: slug ? `${slug}-${fallbackId}` : fallbackId,
-    url: href,
+    url: hasNonRootPath(href) ? href : "",
   };
 }
 
@@ -173,14 +226,15 @@ export function normalizeCodeforcesContest(
 ): Contest {
   const startMs = raw.startTimeSeconds * 1000;
   const endMs = startMs + raw.durationSeconds * 1000;
-  const externalId = String(raw.id);
+  const validId = Number.isInteger(raw.id) && raw.id > 0;
+  const externalId = validId ? String(raw.id) : `unknown-${raw.startTimeSeconds}`;
   const { kind } = classifyContest("Codeforces", raw.name, raw.durationSeconds);
 
   return {
     id: `Codeforces:${externalId}`,
     platform: "Codeforces",
     name: raw.name,
-    url: `https://codeforces.com/contest/${externalId}`,
+    url: validId ? `https://codeforces.com/contest/${externalId}` : "",
     startMs,
     endMs,
     startTime: new Date(startMs).toISOString(),
@@ -314,9 +368,10 @@ function hasConfirmedInSlot(
 }
 
 /**
- * Generates estimated CodeChef Starters and LeetCode Weekly contests ONLY for
- * upcoming weekly slots not covered by confirmed data.
- * Never generates LeetCode Biweekly estimates.
+ * Generates estimated CodeChef Starters (Wed 20:00 IST / 14:30 UTC, 3h),
+ * LeetCode Weekly (Sun 08:00 IST / 02:30 UTC, 1h30m), and LeetCode Biweekly
+ * (every other Saturday 20:00 IST / 14:30 UTC, 1h30m) ONLY for upcoming slots
+ * not already covered by confirmed data.
  */
 export function generateEstimatedContests(
   confirmedContests: Contest[],
@@ -398,6 +453,45 @@ export function generateEstimatedContests(
       startTime: new Date(slotStartMs).toISOString(),
       endTime: new Date(endMs).toISOString(),
       durationSec: LEETCODE_WEEKLY_DURATION_SEC,
+      status: computeStatus(slotStartMs, endMs, nowMs),
+      kind: "rated",
+      confidence: "estimated",
+      source: "estimated",
+    });
+  }
+
+  // 3. LeetCode Biweekly — every other Saturday 20:00 IST (14:30 UTC), 1h30
+  const lcBwRegex = /\bbiweekly\s+contest\s+(\d+)\b/i;
+  const lcBwAnchor =
+    findLatestSeriesAnchor(confirmedContests, "LeetCode", lcBwRegex) ??
+    FALLBACK_LEETCODE_BIWEEKLY_ANCHOR;
+  const durationBwMs = LEETCODE_BIWEEKLY_DURATION_SEC * 1000;
+  let bwSlot =
+    lcBwAnchor.startMs + Math.floor((nowMs - lcBwAnchor.startMs) / BIWEEK_MS) * BIWEEK_MS;
+  while (bwSlot + durationBwMs <= nowMs) {
+    bwSlot += BIWEEK_MS;
+  }
+
+  const horizonEndMs = nowMs + weeksAhead * WEEK_MS;
+  for (let slotStartMs = bwSlot; slotStartMs <= horizonEndMs; slotStartMs += BIWEEK_MS) {
+    const biweekDiff = Math.round((slotStartMs - lcBwAnchor.startMs) / BIWEEK_MS);
+    const num = lcBwAnchor.number + biweekDiff;
+
+    if (hasConfirmedInSlot(confirmedContests, "LeetCode", lcBwRegex, slotStartMs, num)) {
+      continue;
+    }
+
+    const endMs = slotStartMs + durationBwMs;
+    estimates.push({
+      id: `LeetCode:est-biweekly-${num}`,
+      platform: "LeetCode",
+      name: `Biweekly Contest ${num}`,
+      url: "https://leetcode.com/contest/",
+      startMs: slotStartMs,
+      endMs,
+      startTime: new Date(slotStartMs).toISOString(),
+      endTime: new Date(endMs).toISOString(),
+      durationSec: LEETCODE_BIWEEKLY_DURATION_SEC,
       status: computeStatus(slotStartMs, endMs, nowMs),
       kind: "rated",
       confidence: "estimated",

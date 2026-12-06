@@ -1,0 +1,466 @@
+"use client";
+
+import { useEffect, useState, type ReactNode } from "react";
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import {
+  Bell,
+  CalendarDays,
+  Crosshair,
+  History,
+  LayoutDashboard,
+  ListChecks,
+  LogIn,
+  Menu,
+  Moon,
+  RefreshCw,
+  Search,
+  Settings,
+  Star,
+  Sun,
+  User,
+  Volume2,
+  VolumeX,
+  X,
+} from "lucide-react";
+import { ALL_PLATFORMS } from "@/lib/platforms";
+import { applyThemeWithTransition, useClientPrefs } from "@/lib/use-contests";
+import { getZoneAbbr } from "@/lib/utils";
+import BrandLogo from "./BrandLogo";
+import CommandPalette from "./CommandPalette";
+import TzPicker from "./TzPicker";
+
+interface AppShellProps {
+  children: ReactNode;
+  strikeSeq?: number;
+  liveCount?: number;
+  availablePlatforms?: string[];
+  onRefresh?: () => void;
+  isRefreshing?: boolean;
+  mounted?: boolean;
+}
+
+const SIDEBAR_ITEMS = [
+  { href: "/", label: "Dashboard", icon: LayoutDashboard },
+  { href: "/contests", label: "All Contests", icon: ListChecks },
+  { href: "/calendar", label: "Calendar", icon: CalendarDays },
+  { href: "/reminders", label: "My Reminders", icon: Bell },
+  { href: "/favorites", label: "Favorites", icon: Star },
+  { href: "/history", label: "History", icon: History },
+  { href: "/focus", label: "Focus Mode", icon: Crosshair },
+  { href: "/profile", label: "Profile", icon: User },
+  { href: "/settings", label: "Settings", icon: Settings },
+] as const;
+
+export default function AppShell({
+  children,
+  strikeSeq = 0,
+  liveCount = 0,
+  availablePlatforms = ALL_PLATFORMS,
+  onRefresh,
+  isRefreshing = false,
+  mounted = true,
+}: AppShellProps) {
+  const pathname = usePathname() || "/";
+  const [cmdOpen, setCmdOpen] = useState(false);
+  const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
+
+  const {
+    timezone,
+    setTimezone,
+    theme,
+    selectedPlatforms,
+    setSelectedPlatforms,
+    notifScheduled,
+    favoritesSet,
+    soundOn,
+    toggleSound,
+  } = useClientPrefs();
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setCmdOpen((v) => !v);
+      }
+      if (e.key === "Escape") {
+        setCmdOpen(false);
+        setMobileMoreOpen(false);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  const isNavActive = (href: string) =>
+    href === "/" ? pathname === "/" : pathname === href || pathname.startsWith(`${href}/`);
+
+  const zoneLabel = mounted ? getZoneAbbr(timezone) : "IST";
+
+  return (
+    <div className="app-shell">
+      <CommandPalette
+        isOpen={cmdOpen}
+        onClose={() => setCmdOpen(false)}
+        selectedPlatforms={selectedPlatforms}
+        onSelectPlatform={setSelectedPlatforms}
+        platforms={availablePlatforms.length > 0 ? availablePlatforms : ALL_PLATFORMS}
+      />
+
+      {/* Desktop Left Sidebar */}
+      <aside className="app-sidebar" aria-label="Primary sidebar">
+        <header className="mb-5 px-1 pt-0.5">
+          <Link href="/" className="bell-logo flex-shrink-0" aria-label="ContestBell — home">
+            <BrandLogo variant="header" strikeSeq={strikeSeq} />
+          </Link>
+        </header>
+
+        <nav className="flex-1 flex flex-col gap-1 overflow-y-auto" aria-label="Main navigation">
+          {SIDEBAR_ITEMS.map((item) => {
+            const Icon = item.icon;
+            const active = isNavActive(item.href);
+            const badgeCount =
+              item.href === "/reminders"
+                ? notifScheduled.size
+                : item.href === "/favorites"
+                ? favoritesSet.size
+                : 0;
+
+            return (
+              <Link
+                key={item.href}
+                href={item.href}
+                prefetch={false}
+                className={`sidebar-nav-link ${active ? "active" : ""}`}
+                aria-current={active ? "page" : undefined}
+              >
+                <Icon size={15} aria-hidden="true" />
+                <span className="truncate flex-1">{item.label}</span>
+                {mounted && badgeCount > 0 && (
+                  <span
+                    className="text-[10px] font-mono px-1.5 py-0.5 rounded-full"
+                    style={{
+                      background: "var(--accent-glow)",
+                      color: "var(--accent-text)",
+                    }}
+                  >
+                    {badgeCount}
+                  </span>
+                )}
+              </Link>
+            );
+          })}
+        </nav>
+
+        {/* Sidebar Bottom Controls: Theme switch + /about */}
+        <div
+          className="mt-4 pt-3 flex flex-col gap-2"
+          style={{ borderTop: "1px solid var(--border)" }}
+        >
+          <button
+            type="button"
+            className="sidebar-nav-link w-full justify-between"
+            onClick={(e) =>
+              applyThemeWithTransition(theme === "dark" ? "light" : "dark", e.clientX, e.clientY)
+            }
+          >
+            <span className="inline-flex items-center gap-2">
+              {theme === "dark" ? (
+                <Sun size={14} aria-hidden="true" />
+              ) : (
+                <Moon size={14} aria-hidden="true" />
+              )}
+              <span>{theme === "dark" ? "Switch to light theme" : "Switch to dark theme"}</span>
+            </span>
+          </button>
+
+          <Link
+            href="/about"
+            prefetch={false}
+            className="text-[11px] font-mono px-2.5 py-1 hover:underline"
+            style={{ color: "var(--text-muted)" }}
+          >
+            About &amp; data sources
+          </Link>
+        </div>
+      </aside>
+
+      {/* Main Column: Top Bar + Page Body + Footer */}
+      <div className="app-main-col">
+        <header className="site-header" role="banner">
+          <div className="container flex items-center gap-2 sm:gap-3 safe-x" style={{ height: 56 }}>
+            {/* Mobile-only brand mark (desktop renders BrandLogo inside sidebar header) */}
+            <Link
+              href="/"
+              className="bell-logo flex-shrink-0 lg:hidden"
+              aria-label="ContestBell — home"
+            >
+              <BrandLogo variant="header" strikeSeq={strikeSeq} />
+            </Link>
+
+            {/* Top Search / Command Palette Trigger */}
+            <button
+              type="button"
+              className="btn-ghost hidden sm:inline-flex items-center gap-2 min-w-[200px] lg:min-w-[260px] justify-between"
+              onClick={() => setCmdOpen(true)}
+              style={{ fontFamily: "var(--font-mono)", fontSize: "0.75rem" }}
+            >
+              <span className="inline-flex items-center gap-2 truncate">
+                <Search size={13} aria-hidden="true" />
+                <span>Search contests, platforms…</span>
+              </span>
+              <span
+                className="text-[10px] px-1.5 py-0.5 rounded"
+                style={{
+                  background: "var(--bg-overlay)",
+                  color: "var(--text-muted)",
+                  border: "1px solid var(--border)",
+                }}
+              >
+                Ctrl K
+              </span>
+            </button>
+
+            <button
+              type="button"
+              className="btn-icon sm:hidden"
+              onClick={() => setCmdOpen(true)}
+              aria-label="Search and commands"
+            >
+              <Search size={14} />
+            </button>
+
+            {liveCount > 0 && mounted && (
+              <span
+                role="status"
+                className="status-pill ok hidden md:inline-flex"
+                aria-live="polite"
+                aria-label={`${liveCount} contest${liveCount > 1 ? "s" : ""} live now`}
+              >
+                <span className="live-dot" style={{ width: 6, height: 6 }} aria-hidden="true" />
+                {liveCount} live
+              </span>
+            )}
+
+            <div style={{ flex: 1 }} />
+
+            <div className="flex items-center gap-1.5 sm:gap-2">
+              {mounted && <TzPicker value={timezone} onChange={setTimezone} />}
+
+              <button
+                type="button"
+                className="btn-icon hidden sm:inline-flex"
+                onClick={toggleSound}
+                aria-label={soundOn ? "Mute sound alerts" : "Enable sound alerts"}
+                title={soundOn ? "Sound on" : "Sound off"}
+              >
+                {soundOn ? <Volume2 size={14} /> : <VolumeX size={14} />}
+              </button>
+
+              <Link
+                href="/reminders"
+                prefetch={false}
+                className="btn-icon relative"
+                aria-label="My reminders"
+                title="My reminders"
+              >
+                <Bell size={14} />
+                {mounted && notifScheduled.size > 0 && (
+                  <span
+                    className="absolute -top-1 -right-1 w-2 h-2 rounded-full"
+                    style={{ background: "var(--brand-amber)" }}
+                    aria-hidden="true"
+                  />
+                )}
+              </Link>
+
+              {onRefresh && (
+                <button
+                  type="button"
+                  className="btn-icon"
+                  onClick={onRefresh}
+                  disabled={isRefreshing}
+                  aria-label="Refresh contests"
+                  title="Refresh"
+                >
+                  <RefreshCw
+                    size={14}
+                    aria-hidden="true"
+                    style={{ animation: isRefreshing ? "spin 1s linear infinite" : "none" }}
+                  />
+                </button>
+              )}
+
+              {/* Theme toggle visible cleanly on mobile where sidebar is collapsed */}
+              <button
+                type="button"
+                className="theme-toggle lg:hidden"
+                onClick={(e) =>
+                  applyThemeWithTransition(
+                    theme === "dark" ? "light" : "dark",
+                    e.clientX,
+                    e.clientY
+                  )
+                }
+                aria-label={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"}
+              >
+                {theme === "dark" ? (
+                  <Sun size={14} aria-hidden="true" />
+                ) : (
+                  <Moon size={14} aria-hidden="true" />
+                )}
+              </button>
+
+              {/* Auth status chip — signed out shows Sign in with Google (Run 2 preview link) */}
+              <Link
+                href="/profile"
+                prefetch={false}
+                className="btn-ghost !text-xs hidden sm:inline-flex"
+                aria-label="Sign in with Google"
+              >
+                <LogIn size={13} aria-hidden="true" />
+                <span>Sign in with Google</span>
+              </Link>
+            </div>
+          </div>
+        </header>
+
+        <main className="container safe-x flex-1 relative z-10" style={{ paddingTop: 24, paddingBottom: 48 }}>
+          {children}
+        </main>
+
+        <footer
+          className="border-hairline-t safe-x"
+          style={{ padding: "20px 0 max(20px, env(safe-area-inset-bottom))" }}
+          role="contentinfo"
+        >
+          <div className="container flex flex-col sm:flex-row items-center justify-between gap-3">
+            <Link href="/" aria-label="ContestBell">
+              <BrandLogo variant="footer" />
+            </Link>
+            <p
+              className="text-xs text-center"
+              style={{ color: "var(--text-muted)", fontFamily: "var(--font-mono)" }}
+            >
+              All times shown in{" "}
+              <span style={{ color: "var(--text-amber)" }}>{zoneLabel}</span> · Refreshes every 60s
+            </p>
+            <Link
+              href="/about"
+              style={{
+                color: "var(--text-muted)",
+                fontFamily: "var(--font-mono)",
+                fontSize: "0.7rem",
+                textDecoration: "underline",
+              }}
+            >
+              About &amp; data sources
+            </Link>
+          </div>
+        </footer>
+      </div>
+
+      {/* Mobile Bottom Navigation Drawer + Bar (< 960px) */}
+      {mobileMoreOpen && (
+        <div
+          className="fixed inset-0 z-50 lg:hidden flex flex-col justify-end"
+          style={{ background: "rgba(0,0,0,0.5)" }}
+          onClick={() => setMobileMoreOpen(false)}
+          role="dialog"
+          aria-modal="true"
+          aria-label="More navigation links"
+        >
+          <div
+            className="p-4 rounded-t-xl border-t"
+            style={{
+              background: "var(--bg-raised)",
+              borderColor: "var(--border-hover)",
+              paddingBottom: "max(16px, env(safe-area-inset-bottom))",
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between mb-3">
+              <span className="font-heading text-sm font-bold">More pages</span>
+              <button
+                type="button"
+                className="btn-icon"
+                onClick={() => setMobileMoreOpen(false)}
+                aria-label="Close navigation menu"
+              >
+                <X size={14} />
+              </button>
+            </div>
+            <div className="grid grid-cols-2 gap-2 mb-3">
+              {SIDEBAR_ITEMS.slice(4).map((item) => {
+                const Icon = item.icon;
+                return (
+                  <Link
+                    key={item.href}
+                    href={item.href}
+                    onClick={() => setMobileMoreOpen(false)}
+                    className={`sidebar-nav-link ${isNavActive(item.href) ? "active" : ""}`}
+                    style={{ border: "1px solid var(--border)" }}
+                  >
+                    <Icon size={14} aria-hidden="true" />
+                    <span>{item.label}</span>
+                  </Link>
+                );
+              })}
+            </div>
+            <Link
+              href="/about"
+              onClick={() => setMobileMoreOpen(false)}
+              className="btn-ghost w-full justify-center text-xs"
+            >
+              About &amp; data sources
+            </Link>
+          </div>
+        </div>
+      )}
+
+      <nav className="mobile-bottom-nav" aria-label="Mobile navigation">
+        <Link
+          href="/"
+          prefetch={false}
+          className={`mobile-bottom-item ${isNavActive("/") ? "active" : ""}`}
+        >
+          <LayoutDashboard size={16} aria-hidden="true" />
+          <span>Home</span>
+        </Link>
+        <Link
+          href="/contests"
+          prefetch={false}
+          className={`mobile-bottom-item ${isNavActive("/contests") ? "active" : ""}`}
+        >
+          <ListChecks size={16} aria-hidden="true" />
+          <span>Contests</span>
+        </Link>
+        <Link
+          href="/focus"
+          prefetch={false}
+          className={`mobile-bottom-item ${isNavActive("/focus") ? "active" : ""}`}
+        >
+          <Crosshair size={16} aria-hidden="true" />
+          <span>Focus</span>
+        </Link>
+        <Link
+          href="/calendar"
+          prefetch={false}
+          className={`mobile-bottom-item ${isNavActive("/calendar") ? "active" : ""}`}
+        >
+          <CalendarDays size={16} aria-hidden="true" />
+          <span>Calendar</span>
+        </Link>
+        <button
+          type="button"
+          className="mobile-bottom-item"
+          onClick={() => setMobileMoreOpen(true)}
+          aria-label="More navigation pages"
+        >
+          <Menu size={16} aria-hidden="true" />
+          <span>More</span>
+        </button>
+      </nav>
+    </div>
+  );
+}

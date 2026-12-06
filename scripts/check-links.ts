@@ -101,6 +101,10 @@ async function main(): Promise<void> {
   const failures: { platform: string; url: string; detail: string }[] = [];
 
   for (const c of confirmed) {
+    if (!c.url) {
+      console.log(`[UNVERIFIED] ---  ${c.platform.padEnd(13)} ${c.name} (link unavailable)`);
+      continue;
+    }
     const patternErr = matchesPlatformPattern(c);
     if (patternErr) {
       console.log(`[FAIL] pattern  ${c.platform.padEnd(13)} ${c.url} (${patternErr})`);

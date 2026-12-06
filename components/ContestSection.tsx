@@ -27,6 +27,8 @@ interface ContestSectionProps {
   tz: string;
   notifScheduled: Set<string>;
   onScheduleNotif: (c: Contest) => void;
+  favoritesSet?: Set<string>;
+  onToggleFavorite?: (c: Contest) => void;
   mutedSet?: Set<string>;
   onToggleMute?: (c: Contest) => void;
   highlightedContestId?: string | null;
@@ -40,6 +42,8 @@ export default function ContestSectionComponent({
   tz,
   notifScheduled,
   onScheduleNotif,
+  favoritesSet,
+  onToggleFavorite,
   mutedSet,
   onToggleMute,
   highlightedContestId,
@@ -144,6 +148,8 @@ export default function ContestSectionComponent({
                   tz={tz}
                   notifScheduled={notifScheduled}
                   onScheduleNotif={onScheduleNotif}
+                  isFavorite={favoritesSet?.has(c.id) ?? false}
+                  onToggleFavorite={onToggleFavorite}
                   isMuted={mutedSet?.has(c.id) ?? false}
                   onToggleMute={onToggleMute}
                   highlightedContestId={highlightedContestId}
@@ -163,6 +169,8 @@ export default function ContestSectionComponent({
                   tz={tz}
                   notifScheduled={notifScheduled}
                   onScheduleNotif={onScheduleNotif}
+                  isFavorite={favoritesSet?.has(c.id) ?? false}
+                  onToggleFavorite={onToggleFavorite}
                   isMuted={mutedSet?.has(c.id) ?? false}
                   onToggleMute={onToggleMute}
                   highlightedContestId={highlightedContestId}

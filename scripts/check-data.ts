@@ -30,12 +30,20 @@ function assertValidUrl(raw: string): boolean {
   }
 }
 
+import { isVerifiedDirectUrl } from "../lib/contests";
+
 function validateContest(c: Contest, refNowMs: number): string[] {
   const errs: string[] = [];
   if (!c.id || !c.id.includes(":")) errs.push(`Invalid id: ${c.id}`);
   if (!c.platform || typeof c.platform !== "string") errs.push(`Missing platform on ${c.id}`);
   if (!c.name || typeof c.name !== "string") errs.push(`Missing name on ${c.id}`);
-  if (!assertValidUrl(c.url)) errs.push(`Invalid URL on ${c.id}: ${c.url}`);
+  if (c.confidence === "confirmed") {
+    if (c.url !== "" && (!assertValidUrl(c.url) || !isVerifiedDirectUrl(c.platform, c.url))) {
+      errs.push(`Unverified confirmed URL on ${c.id}: ${c.url}`);
+    }
+  } else if (!assertValidUrl(c.url)) {
+    errs.push(`Invalid URL on ${c.id}: ${c.url}`);
+  }
   if (!Number.isFinite(c.startMs) || c.startMs <= 0) errs.push(`Invalid startMs on ${c.id}`);
   if (!Number.isFinite(c.endMs) || c.endMs <= c.startMs) errs.push(`Invalid endMs on ${c.id}`);
   if (!Number.isFinite(c.durationSec) || c.durationSec <= 0) errs.push(`Invalid durationSec on ${c.id}`);

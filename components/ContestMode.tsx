@@ -322,16 +322,6 @@ export default function ContestMode({
   const timeDisplay =
     nowMs === null ? "--:--:--" : isLive ? formatClockHMS(elapsedSec) : cd.text;
 
-  // Giant seconds ring geometry
-  const ringDim = 228;
-  const strokeW = 3;
-  const radius = (ringDim - strokeW * 2) / 2;
-  const circumference = 2 * Math.PI * radius;
-  const secProgress = isLive
-    ? Math.max(0, Math.min(1, liveProgressPct / 100))
-    : Math.max(0, Math.min(1, cd.secs / 60));
-  const dashOffset = circumference * (1 - secProgress);
-
   const modalMarkup = (
     <div
       ref={overlayRef}
@@ -410,36 +400,8 @@ export default function ContestMode({
           {formatDisplayTime(startMs, tz)} · {formatDuration(contest.durationSec)}
         </p>
 
-        {/* Giant countdown + thin seconds ring */}
-        <div className="focus-dial-wrap">
-          <svg
-            width={ringDim}
-            height={ringDim}
-            viewBox={`0 0 ${ringDim} ${ringDim}`}
-            className="focus-ring-svg"
-            aria-hidden="true"
-          >
-            <circle
-              cx={ringDim / 2}
-              cy={ringDim / 2}
-              r={radius}
-              fill="none"
-              className="focus-ring-track"
-              strokeWidth={strokeW}
-            />
-            <circle
-              cx={ringDim / 2}
-              cy={ringDim / 2}
-              r={radius}
-              fill="none"
-              className="focus-ring-arc"
-              strokeWidth={strokeW}
-              strokeLinecap="round"
-              strokeDasharray={circumference}
-              strokeDashoffset={dashOffset}
-            />
-          </svg>
-
+        {/* Clean tabular countdown — no circular seconds ring */}
+        <div className="focus-dial-wrap focus-dial-clean">
           <div className="focus-dial-inner">
             <span className="focus-status-label">
               {isLive ? (
@@ -487,7 +449,11 @@ export default function ContestMode({
 
         {/* Primary CTA: pulsing Go when live or popup blocked, Open contest otherwise */}
         <div className="focus-cta-row">
-          {isLive || popupBlocked ? (
+          {!contest.url ? (
+            <span className="focus-control-btn opacity-70 cursor-not-allowed">
+              Link unavailable
+            </span>
+          ) : isLive || popupBlocked ? (
             <a
               href={contest.url}
               target="_blank"
