@@ -7,6 +7,7 @@ import { contestToSlug, findClashingContests } from "@/lib/contest-slug";
 import { useClientPrefs, useContestData } from "@/lib/use-contests";
 import { downloadICS, formatDisplayTime, formatDuration, getDateStringInTz } from "@/lib/utils";
 import AppShell from "@/components/AppShell";
+import { PageHeader } from "@/components/LayoutPrimitives";
 import PlatformLogo from "@/components/PlatformLogo";
 
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
@@ -79,36 +80,33 @@ export default function CalendarPage() {
       isRefreshing={isValidating}
       mounted={mounted}
     >
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 mb-6">
-        <div>
-          <h1 className="h1 mb-1">Calendar</h1>
-          <p className="text-xs sm:text-sm" style={{ color: "var(--text-secondary)" }}>
-            Inspect scheduled rounds by day, spot overlapping contests, and export `.ics` files.
-          </p>
-        </div>
-
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            className="btn-icon"
-            onClick={() => setMonthOffset((m) => m - 1)}
-            aria-label="Previous month"
-          >
-            <ChevronLeft size={14} />
-          </button>
-          <span className="font-heading text-sm font-semibold min-w-[140px] text-center">
-            {monthLabel}
-          </span>
-          <button
-            type="button"
-            className="btn-icon"
-            onClick={() => setMonthOffset((m) => m + 1)}
-            aria-label="Next month"
-          >
-            <ChevronRight size={14} />
-          </button>
-        </div>
-      </div>
+      <PageHeader
+        title="Calendar"
+        description="Inspect scheduled rounds by day, spot overlapping contests, and export calendar files."
+        action={
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              className="btn-icon"
+              onClick={() => setMonthOffset((m) => m - 1)}
+              aria-label="Previous month"
+            >
+              <ChevronLeft size={14} />
+            </button>
+            <span className="font-heading text-sm font-semibold min-w-[140px] text-center">
+              {monthLabel}
+            </span>
+            <button
+              type="button"
+              className="btn-icon"
+              onClick={() => setMonthOffset((m) => m + 1)}
+              aria-label="Next month"
+            >
+              <ChevronRight size={14} />
+            </button>
+          </div>
+        }
+      />
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-5 items-start">
         {/* Month Grid */}

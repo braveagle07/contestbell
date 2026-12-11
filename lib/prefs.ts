@@ -14,17 +14,17 @@ export const REMINDER_CHIP_OFFSETS: readonly ReminderLeadOffset[] = [
 ];
 
 export const REMINDER_OFFSET_LABELS: Record<ReminderLeadOffset, string> = {
+  "24h": "24 hours before",
+  "1h": "1 hour before",
+  "15m": "15 minutes before",
+  at_start: "When it starts",
+};
+
+export const REMINDER_OFFSET_SHORT: Record<ReminderLeadOffset, string> = {
   "24h": "24h before",
   "1h": "1h before",
   "15m": "15m before",
   at_start: "At start",
-};
-
-export const REMINDER_OFFSET_SHORT: Record<ReminderLeadOffset, string> = {
-  "24h": "24h",
-  "1h": "1h",
-  "15m": "15m",
-  at_start: "Start",
 };
 
 export const REMINDER_OFFSET_MS: Record<ReminderLeadOffset, number> = {
@@ -41,9 +41,18 @@ export const DEFAULT_REMINDER_OFFSETS: readonly ReminderLeadOffset[] = [
   "at_start",
 ];
 
-export type PaletteId = "violet" | "forest";
+export type PaletteId = "violet" | "forest" | "copper";
 export type ThemeId = "dark" | "light";
-export const DEFAULT_PALETTE: PaletteId = "violet";
+export const DEFAULT_PALETTE: PaletteId = "copper";
+
+export interface PrevContestStatusItem {
+  contestId: string;
+  platform: string;
+  contestName?: string;
+  practiced: boolean;
+  savedForLater: boolean;
+  updatedAtMs: number;
+}
 
 export function canNotifyContest(contest: { confidence: string }): boolean {
   return contest.confidence !== "estimated";
@@ -114,6 +123,11 @@ export interface PrefsAdapter {
   setTheme(theme: ThemeId): void;
   getNotificationLog(): LocalDeliveryLogEntry[];
   appendNotificationLog(entry: Omit<LocalDeliveryLogEntry, "id">): LocalDeliveryLogEntry[];
+  getPrevContestStatuses(): Record<string, PrevContestStatusItem>;
+  setPrevContestStatus(
+    contestId: string,
+    patch: { platform: string; contestName?: string; practiced?: boolean; savedForLater?: boolean }
+  ): Record<string, PrevContestStatusItem>;
   clearAccountSessionState(): void;
 }
 
@@ -128,6 +142,7 @@ const KEYS = {
   palette: "cb-palette",
   theme: "cb-theme",
   notifLog: "cb-notif-log",
+  prevContestStatus: "cb-prev-contest-status",
 } as const;
 
 export const PREFS_CHANGE_EVENT = "cb-prefs-change";
@@ -325,7 +340,7 @@ export const localPrefs: PrefsAdapter = {
     if (typeof window === "undefined") return DEFAULT_PALETTE;
     try {
       const p = window.localStorage.getItem(KEYS.palette);
-      if (p === "violet" || p === "forest") return p;
+      if (p === "violet" || p === "forest" || p === "copper") return p;
     } catch {}
     return DEFAULT_PALETTE;
   },
@@ -388,6 +403,31 @@ export const localPrefs: PrefsAdapter = {
     return next;
   },
 
+  getPrevContestStatuses(): Record<string, PrevContestStatusItem> {
+    const raw = readJson<unknown>(KEYS.prevContestStatus, {});
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
+    return raw as Record<string, PrevContestStatusItem>;
+  },
+
+  setPrevContestStatus(
+    contestId: string,
+    patch: { platform: string; contestName?: string; practiced?: boolean; savedForLater?: boolean }
+  ): Record<string, PrevContestStatusItem> {
+    const current = this.getPrevContestStatuses();
+    const prev = current[contestId];
+    const nextItem: PrevContestStatusItem = {
+      contestId,
+      platform: patch.platform,
+      contestName: patch.contestName ?? prev?.contestName,
+      practiced: patch.practiced ?? prev?.practiced ?? false,
+      savedForLater: patch.savedForLater ?? prev?.savedForLater ?? false,
+      updatedAtMs: Date.now(),
+    };
+    const nextMap = { ...current, [contestId]: nextItem };
+    writeJson(KEYS.prevContestStatus, nextMap);
+    return nextMap;
+  },
+
   clearAccountSessionState(): void {
     if (typeof window === "undefined") return;
     try {
@@ -397,6 +437,7 @@ export const localPrefs: PrefsAdapter = {
       window.localStorage.removeItem(KEYS.platforms);
       window.localStorage.removeItem(KEYS.muted);
       window.localStorage.removeItem(KEYS.notifLog);
+      window.localStorage.removeItem(KEYS.prevContestStatus);
       notifyPrefsChange();
     } catch {}
   },

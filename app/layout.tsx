@@ -43,8 +43,8 @@ export const metadata: Metadata = {
 
 export const viewport: Viewport = {
   themeColor: [
-    { media: "(prefers-color-scheme: dark)", color: "#0B0A16" },
-    { media: "(prefers-color-scheme: light)", color: "#F8F6FC" },
+    { media: "(prefers-color-scheme: dark)", color: "#14100E" },
+    { media: "(prefers-color-scheme: light)", color: "#FAF5EE" },
   ],
   width: "device-width",
   initialScale: 1,
@@ -59,7 +59,9 @@ const themeInitScript = `
       ? storedTheme
       : (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
     var storedPalette = localStorage.getItem('cb-palette');
-    var palette = storedPalette === 'forest' || storedPalette === 'violet' ? storedPalette : 'violet';
+    var palette = (storedPalette === 'forest' || storedPalette === 'violet' || storedPalette === 'copper')
+      ? storedPalette
+      : 'copper';
     document.documentElement.setAttribute('data-theme', theme);
     document.documentElement.setAttribute('data-palette', palette);
   } catch(e) {}

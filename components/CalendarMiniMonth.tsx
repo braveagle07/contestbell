@@ -5,12 +5,15 @@ import Link from "next/link";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import type { Contest } from "@/app/types";
 import { contestToSlug } from "@/lib/contest-slug";
-import { formatTimeOnly, getDateStringInTz } from "@/lib/utils";
+import { PLATFORM_COLORS, parseDateKey } from "@/lib/timeline";
+import { formatDateOnly, formatTimeOnly, getDateStringInTz } from "@/lib/utils";
 
 interface CalendarMiniMonthProps {
   contests: Contest[];
   tz: string;
   nowMs: number | null;
+  selectedDate?: string;
+  onSelectDate?: (dateKey: string) => void;
 }
 
 const WEEKDAYS = ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"];
@@ -19,18 +22,33 @@ export default function CalendarMiniMonth({
   contests,
   tz,
   nowMs,
+  selectedDate,
+  onSelectDate,
 }: CalendarMiniMonthProps) {
-  const refMs = nowMs ?? (contests[0]?.startMs || Date.UTC(2026, 11, 6));
-  const initialDate = new Date(refMs);
-  const initYear = initialDate.getUTCFullYear();
-  const initMonth = initialDate.getUTCMonth();
+  const todayKey = useMemo(() => {
+    if (nowMs !== null) return getDateStringInTz(new Date(nowMs), tz);
+    if (contests[0]) return getDateStringInTz(new Date(contests[0].startMs), tz);
+    return "2026-12-06";
+  }, [nowMs, tz, contests]);
 
-  const [monthOffset, setMonthOffset] = useState(0);
-  const [selectedDayKey, setSelectedDayKey] = useState<string | null>(null);
+  const [internalDate, setInternalDate] = useState<string | null>(null);
+  const activeDayKey = selectedDate ?? internalDate ?? todayKey;
+
+  const parsedActive = parseDateKey(activeDayKey);
+  const [monthCursor, setMonthCursor] = useState<{
+    anchorKey: string;
+    offset: number;
+  }>({ anchorKey: activeDayKey, offset: 0 });
+
+  const effectiveMonthOffset =
+    monthCursor.anchorKey === activeDayKey ? monthCursor.offset : 0;
 
   const viewDate = useMemo(
-    () => new Date(Date.UTC(initYear, initMonth + monthOffset, 1)),
-    [initYear, initMonth, monthOffset]
+    () =>
+      new Date(
+        Date.UTC(parsedActive.year, parsedActive.month - 1 + effectiveMonthOffset, 1)
+      ),
+    [parsedActive.year, parsedActive.month, effectiveMonthOffset]
   );
 
   const year = viewDate.getUTCFullYear();
@@ -40,8 +58,6 @@ export default function CalendarMiniMonth({
     year: "numeric",
     timeZone: "UTC",
   }).format(viewDate);
-
-  const todayKey = nowMs !== null ? getDateStringInTz(new Date(nowMs), tz) : "";
 
   const contestsByDate = useMemo(() => {
     const map = new Map<string, Contest[]>();
@@ -66,12 +82,17 @@ export default function CalendarMiniMonth({
     return list;
   }, [year, month]);
 
-  const activeDayKey = selectedDayKey ?? (todayKey || cells.find(Boolean)?.key || "");
   const dayContests = contestsByDate.get(activeDayKey) ?? [];
+
+  const handleSelectDate = (key: string) => {
+    setInternalDate(key);
+    setMonthCursor({ anchorKey: key, offset: 0 });
+    onSelectDate?.(key);
+  };
 
   return (
     <section
-      className="detail-stat-card flex flex-col justify-between"
+      className="detail-stat-card h-full flex flex-col justify-between"
       aria-label="Calendar mini-month"
     >
       <div>
@@ -90,7 +111,12 @@ export default function CalendarMiniMonth({
             <button
               type="button"
               className="btn-icon !w-7 !h-7"
-              onClick={() => setMonthOffset((m) => m - 1)}
+              onClick={() =>
+                setMonthCursor((prev) => ({
+                  anchorKey: activeDayKey,
+                  offset: (prev.anchorKey === activeDayKey ? prev.offset : 0) - 1,
+                }))
+              }
               aria-label="Previous month"
             >
               <ChevronLeft size={12} />
@@ -98,7 +124,12 @@ export default function CalendarMiniMonth({
             <button
               type="button"
               className="btn-icon !w-7 !h-7"
-              onClick={() => setMonthOffset((m) => m + 1)}
+              onClick={() =>
+                setMonthCursor((prev) => ({
+                  anchorKey: activeDayKey,
+                  offset: (prev.anchorKey === activeDayKey ? prev.offset : 0) + 1,
+                }))
+              }
               aria-label="Next month"
             >
               <ChevronRight size={12} />
@@ -129,15 +160,19 @@ export default function CalendarMiniMonth({
         <div className="grid grid-cols-7 gap-1" role="group" aria-label={monthLabel}>
           {cells.map((cell, idx) => {
             if (!cell) return <div key={`empty-${idx}`} />;
-            const count = contestsByDate.get(cell.key)?.length ?? 0;
+            const items = contestsByDate.get(cell.key) ?? [];
+            const count = items.length;
             const isToday = cell.key === todayKey;
             const isSelected = cell.key === activeDayKey;
+
+            // Distinct platform colors for dots when multiple platforms share a day
+            const distinctPlatforms = Array.from(new Set(items.map((c) => c.platform))).slice(0, 3);
 
             return (
               <button
                 key={cell.key}
                 type="button"
-                onClick={() => setSelectedDayKey(cell.key)}
+                onClick={() => handleSelectDate(cell.key)}
                 aria-pressed={isSelected}
                 aria-label={`${cell.day} (${cell.key}), ${count} contest${count === 1 ? "" : "s"}`}
                 className="relative flex flex-col items-center justify-center rounded text-xs font-mono py-1.5 transition-colors"
@@ -152,19 +187,28 @@ export default function CalendarMiniMonth({
                     : count > 0
                     ? "var(--text-primary)"
                     : "var(--text-muted)",
-                  border: isToday && !isSelected ? "1px solid var(--border-accent)" : "1px solid transparent",
+                  border:
+                    isToday && !isSelected
+                      ? "1px solid var(--border-accent)"
+                      : "1px solid transparent",
                   fontWeight: count > 0 || isToday ? 700 : 400,
                 }}
               >
                 <span>{cell.day}</span>
-                {count > 0 && (
-                  <span
-                    className="w-1 h-1 rounded-full mt-0.5"
-                    style={{
-                      background: isSelected ? "var(--accent-ink)" : "var(--brand-amber)",
-                    }}
-                    aria-hidden="true"
-                  />
+                {distinctPlatforms.length > 0 && (
+                  <span className="inline-flex items-center gap-0.5 mt-0.5" aria-hidden="true">
+                    {distinctPlatforms.map((platform) => (
+                      <span
+                        key={platform}
+                        className="w-1.5 h-1.5 rounded-full"
+                        style={{
+                          background: isSelected
+                            ? "var(--accent-ink)"
+                            : PLATFORM_COLORS[platform] ?? "var(--brand-amber)",
+                        }}
+                      />
+                    ))}
+                  </span>
                 )}
               </button>
             );
@@ -172,29 +216,53 @@ export default function CalendarMiniMonth({
         </div>
       </div>
 
-      {/* Selected date summary */}
+      {/* Contests on the selected date */}
       <div
-        className="mt-3 pt-2.5 space-y-1.5"
+        className="mt-4 pt-3 space-y-2"
         style={{ borderTop: "1px solid var(--border)" }}
+        aria-label={`Contests on ${activeDayKey}`}
       >
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-[10px] font-mono uppercase tracking-wider" style={{ color: "var(--text-muted)" }}>
+            {activeDayKey === todayKey
+              ? "Today"
+              : dayContests[0]
+              ? formatDateOnly(dayContests[0].startMs, tz)
+              : activeDayKey}
+          </span>
+          <span className="text-[10px] font-mono" style={{ color: "var(--text-muted)" }}>
+            {dayContests.length} round{dayContests.length === 1 ? "" : "s"}
+          </span>
+        </div>
+
         {dayContests.length === 0 ? (
           <p className="text-[11px] font-mono" style={{ color: "var(--text-muted)" }}>
             No contests on {activeDayKey}.
           </p>
         ) : (
-          dayContests.slice(0, 2).map((c) => (
-            <Link
-              key={c.id}
-              href={`/contests/${contestToSlug(c)}`}
-              className="flex items-center justify-between gap-2 text-[11px] hover:underline"
-              style={{ color: "var(--text-secondary)" }}
-            >
-              <span className="truncate font-medium">{c.name}</span>
-              <span className="font-mono flex-shrink-0" style={{ color: "var(--accent-text)" }}>
-                {formatTimeOnly(c.startMs, tz).split(" ")[0]}
-              </span>
-            </Link>
-          ))
+          <div className="space-y-1.5">
+            {dayContests.slice(0, 4).map((c) => (
+              <Link
+                key={c.id}
+                href={`/contests/${contestToSlug(c)}`}
+                className="flex items-center justify-between gap-2 text-[11px] hover:underline"
+                style={{ color: "var(--text-secondary)" }}
+                title={`${c.name} (${formatTimeOnly(c.startMs, tz)})`}
+              >
+                <span className="inline-flex items-center gap-1.5 min-w-0">
+                  <span
+                    className="w-1.5 h-1.5 rounded-full flex-shrink-0"
+                    style={{ background: PLATFORM_COLORS[c.platform] ?? "var(--brand-amber)" }}
+                    aria-hidden="true"
+                  />
+                  <span className="truncate font-medium">{c.name}</span>
+                </span>
+                <span className="font-mono flex-shrink-0" style={{ color: "var(--accent-text)" }}>
+                  {formatTimeOnly(c.startMs, tz)}
+                </span>
+              </Link>
+            ))}
+          </div>
         )}
       </div>
     </section>

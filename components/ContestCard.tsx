@@ -170,11 +170,15 @@ export function TimetableRow({
   const isHighlighted = highlightedContestId === contest.id;
   const slug = contestToSlug(contest);
 
-  const stateClass = isLive
-    ? "state-live"
-    : soon && section !== "long-running"
-    ? "state-soon"
-    : "";
+  const isLongRunning = section === "long-running";
+  const stateClass =
+    isLongRunning
+      ? ""
+      : isLive
+        ? "state-live"
+        : soon
+          ? "state-soon"
+          : "";
 
   return (
     <div
@@ -191,9 +195,10 @@ export function TimetableRow({
         <PlatformLogo platform={contest.platform} size={28} />
         <ViewTransition name={`contest-${slug}`} share="morph" default="none">
           <div className="min-w-0">
-            <span className="row-platform block" style={{ marginBottom: 1 }}>
-              {contest.platform}
-              {isEstimated && <span className="badge-estimated ml-2">EST.</span>}
+            <span className="row-platform inline-flex items-center gap-1.5 flex-wrap" style={{ marginBottom: 2 }}>
+              <span>{contest.platform}</span>
+              {isEstimated && <span className="badge-estimated">EST.</span>}
+              {isLongRunning && <span className="badge-long-running">Long-running</span>}
             </span>
             <Link
               href={`/contests/${slug}`}
@@ -340,11 +345,15 @@ export function MobileCard({
   const isHighlighted = highlightedContestId === contest.id;
   const slug = contestToSlug(contest);
 
-  const stateClass = isLive
-    ? "state-live"
-    : soon && section !== "long-running"
-    ? "state-soon"
-    : "";
+  const isLongRunning = section === "long-running";
+  const stateClass =
+    isLongRunning
+      ? ""
+      : isLive
+        ? "state-live"
+        : soon
+          ? "state-soon"
+          : "";
 
   return (
     <div
@@ -356,11 +365,12 @@ export function MobileCard({
       onMouseLeave={() => onHoverContest?.(null)}
     >
       {/* Header row */}
-      <div className="flex items-center gap-2 mb-2">
+      <div className="flex items-center gap-2 mb-2 flex-wrap">
         <PlatformLogo platform={contest.platform} size={28} />
         <span className="row-platform">{contest.platform}</span>
         {isEstimated && <span className="badge-estimated">EST.</span>}
-        {isLive && (
+        {isLongRunning && <span className="badge-long-running">Long-running</span>}
+        {isLive && !isLongRunning && (
           <span className="flex items-center gap-1.5 ml-auto">
             <span className="live-dot" aria-hidden="true" />
             <span className="text-[var(--live-text)] text-xs font-mono font-semibold">
@@ -368,7 +378,7 @@ export function MobileCard({
             </span>
           </span>
         )}
-        {soon && !isLive && (
+        {soon && !isLive && !isLongRunning && (
           <span className="ml-auto text-[var(--text-amber)] text-[11px] font-mono font-semibold">
             SOON
           </span>

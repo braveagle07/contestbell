@@ -75,11 +75,10 @@ export function NotifDisclaimer() {
         <strong style={{ color: "var(--text-primary)", fontWeight: 600 }}>
           Browser alerts
         </strong>{" "}
-        only fire while open;{" "}
-        <strong style={{ color: "var(--text-primary)", fontWeight: 600 }}>Web Push</strong>{" "}
-        requires a Service Worker + VAPID keys (iOS Safari needs Add to Home Screen).{" "}
+        only fire while this tab is open; on iPhone/iPad add ContestBell to your Home Screen for
+        alerts.{" "}
         <strong style={{ color: "var(--text-primary)", fontWeight: 600 }}>Calendar / .ics</strong>{" "}
-        work anywhere offline.
+        work offline everywhere.
       </p>
     </div>
   );

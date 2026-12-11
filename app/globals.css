@@ -161,6 +161,94 @@
   color-scheme: light;
 }
 
+/* ─── Palette: Copper (Warm charcoal + editorial copper + amber bell; sage for success only) ─ */
+[data-palette="copper"] {
+  --bg:           #14100E;
+  --bg-sidebar:   #100D0B;
+  --bg-raised:    #1E1815;
+  --bg-overlay:   #2A221D;
+  --border:       rgba(255, 235, 220, 0.09);
+  --border-hover: rgba(255, 235, 220, 0.22);
+  --border-amber: rgba(255, 193, 69, 0.34);
+
+  --accent-primary: #E8985A;
+  --accent-hover:   #F0AC74;
+  --accent-ink:     #14100E;
+  --accent-text:    #E8985A;
+  --accent-secondary: #FFC145;
+  --accent-glow:    rgba(232, 152, 90, 0.14);
+  --accent-glow-strong: rgba(232, 152, 90, 0.24);
+  --border-accent:  rgba(232, 152, 90, 0.42);
+
+  --text-primary:   #F3EBE2;
+  --text-secondary: rgba(243, 235, 226, 0.84);
+  --text-muted:     #A89B8E;
+  --text-amber:     #FFC145;
+  --brand-amber:    #FFC145;
+  --bell-brace:     #F3EBE2;
+  --bell-amber:     #FFC145;
+  --clash-border:   rgba(255, 193, 69, 0.68);
+  --danger-text:    #E5646B;
+
+  --live-bg:      rgba(143, 185, 139, 0.12);
+  --live-border:  rgba(143, 185, 139, 0.34);
+  --live-text:    #8FB98B;
+  --soon-bg:      rgba(232, 152, 90, 0.08);
+  --soon-border:  rgba(232, 152, 90, 0.28);
+
+  color-scheme: dark;
+}
+
+[data-theme="light"][data-palette="copper"] {
+  --bg:           #FAF5EE;
+  --bg-sidebar:   #F2EAE0;
+  --bg-raised:    #FFFFFF;
+  --bg-overlay:   #EFE7DC;
+  --border:       rgba(42, 31, 24, 0.11);
+  --border-hover: rgba(42, 31, 24, 0.24);
+  --border-amber: rgba(138, 82, 0, 0.34);
+
+  --accent-primary: #B4531E;
+  --accent-hover:   #9E4617;
+  --accent-ink:     #FFFFFF;
+  /* #964012 preserves >= 4.5:1 AA contrast on tinted #FAF5EE / --accent-glow backgrounds */
+  --accent-text:    #964012;
+  --accent-secondary: #8A5200;
+  --accent-glow:    rgba(180, 83, 30, 0.10);
+  --accent-glow-strong: rgba(180, 83, 30, 0.18);
+  --border-accent:  rgba(180, 83, 30, 0.38);
+
+  --text-primary:   #2A1F18;
+  --text-secondary: rgba(42, 31, 24, 0.85);
+  --text-muted:     #6E5F54;
+  --text-amber:     #8A5200;
+  --brand-amber:    #8A5200;
+  --bell-brace:     #2A1F18;
+  --bell-amber:     #B4531E;
+  --clash-border:   rgba(138, 82, 0, 0.70);
+  --danger-text:    #B3262E;
+
+  /* #24663C preserves >= 5.4:1 AA contrast on #E8EADF --live-bg over #FAF5EE (adjusted from #2F7A4A) */
+  --live-bg:      rgba(47, 122, 74, 0.09);
+  --live-border:  rgba(36, 102, 60, 0.30);
+  --live-text:    #24663C;
+  --soon-bg:      rgba(180, 83, 30, 0.07);
+  --soon-border:  rgba(180, 83, 30, 0.26);
+
+  color-scheme: light;
+}
+
+/* ─── Consistent 4 / 8 / 12 / 16 / 24 / 32 / 48 Spacing Scale ────────────────── */
+:root {
+  --sp-1: 4px;
+  --sp-2: 8px;
+  --sp-3: 12px;
+  --sp-4: 16px;
+  --sp-6: 24px;
+  --sp-8: 32px;
+  --sp-12: 48px;
+}
+
 /* ─── Reset & base ───────────────────────────────────────────────────────────── */
 *, *::before, *::after { box-sizing: border-box; margin: 0; }
 
@@ -205,9 +293,14 @@ body {
 .font-heading { font-family: var(--font-heading); }
 .font-mono    { font-family: var(--font-mono); }
 
-/* Fluid heading sizes */
-.h1 { font-size: clamp(1.5rem, 4vw, 2.25rem); font-weight: 700; letter-spacing: -0.03em; font-family: var(--font-heading); line-height: 1.1; }
-.h2 { font-size: clamp(0.75rem, 1.5vw, 0.875rem); font-weight: 600; font-family: var(--font-heading); text-transform: uppercase; letter-spacing: 0.1em; }
+/* Fluid & consistent page typography (28-32px PageHeader, 14px description) */
+.h1 { font-size: clamp(1.5rem, 2.8vw, 1.95rem); font-weight: 700; letter-spacing: -0.025em; font-family: var(--font-heading); line-height: 1.15; }
+.h2 { font-size: clamp(0.75rem, 1.3vw, 0.875rem); font-weight: 700; font-family: var(--font-heading); text-transform: uppercase; letter-spacing: 0.08em; color: var(--text-primary); }
+.page-header-block { margin-bottom: var(--sp-6); }
+.page-title { font-family: var(--font-heading); font-size: clamp(1.625rem, 2.4vw, 2rem); font-weight: 700; letter-spacing: -0.025em; line-height: 1.15; color: var(--text-primary); margin-bottom: var(--sp-2); }
+.page-desc { font-size: 0.875rem; line-height: 1.5; color: var(--text-muted); }
+.page-section { margin-top: var(--sp-8); }
+.page-section:first-child { margin-top: 0; }
 .mono-lg { font-size: clamp(1.1rem, 2.5vw, 1.5rem); font-family: var(--font-mono); font-weight: 600; letter-spacing: -0.02em; }
 .mono-sm { font-size: clamp(0.7rem, 1vw, 0.75rem); font-family: var(--font-mono); }
 
@@ -520,12 +613,17 @@ body {
   transition: stroke-dashoffset 220ms linear;
 }
 
-/* ─── Bell Physics logo wrapper ──────────────────────────────────────────────── */
-.bell-logo { display: inline-flex; cursor: pointer; }
+/* ─── Bell Physics logo wrapper (layered so Tailwind lg:hidden hides desktop top bar logo) ─── */
+@layer components {
+  .bell-logo { display: inline-flex; cursor: pointer; }
+}
 .bell-physics-mark { display: block; }
 
-/* ─── Time Ribbon (Secondary compact timeline, sticky left rail) ─────────────── */
+/* ─── Time Ribbon (Secondary date-synced timeline, sticky left rail, sub-row stacking) ─── */
 .time-ribbon {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
   background: var(--bg-raised);
@@ -556,7 +654,9 @@ body {
 .ribbon-body-grid {
   display: grid;
   grid-template-columns: 126px minmax(0, 1fr);
-  max-height: 228px;
+  width: 100%;
+  max-width: 100%;
+  max-height: 268px;
   overflow-y: auto;
   overflow-x: hidden;
 }
@@ -585,11 +685,11 @@ body {
   color: var(--text-muted);
 }
 .ribbon-rail-cell {
-  height: 36px;
+  min-height: 36px;
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 0 8px;
+  padding: 4px 8px;
   border-bottom: 1px solid var(--border);
 }
 .ribbon-rail-name {
@@ -667,9 +767,7 @@ body {
   position: absolute;
   left: 0;
   right: 0;
-  height: 36px;
-  display: flex;
-  align-items: center;
+  min-height: 36px;
   border-bottom: 1px solid var(--border);
 }
 .ribbon-pill {
@@ -721,12 +819,12 @@ body {
   background: var(--accent-glow);
 }
 
-/* ─── Detail stat cards ──────────────────────────────────────────────────────── */
+/* ─── Detail stat cards (16-24px padding) ────────────────────────────────────── */
 .detail-stat-card {
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
   background: var(--bg-raised);
-  padding: 14px 16px;
+  padding: 16px 20px;
 }
 .detail-stat-label {
   display: block;
@@ -1178,8 +1276,9 @@ body {
   background-size: 600px 100%;
 }
 
-/* ─── Estimated badge ────────────────────────────────────────────────────────── */
-.badge-estimated {
+/* ─── Estimated & Long-running badges ────────────────────────────────────────── */
+.badge-estimated,
+.badge-long-running {
   font-family: var(--font-mono);
   font-size: 0.625rem;
   font-weight: 600;
@@ -1567,9 +1666,12 @@ body {
   font-weight: 500;
   font-family: var(--font-heading);
   color: var(--text-primary);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  white-space: normal;
+  line-height: 1.35;
 }
 
 /* ─── Safe area insets ───────────────────────────────────────────────────────── */

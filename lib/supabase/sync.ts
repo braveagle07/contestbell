@@ -1,8 +1,10 @@
 import type { SupabaseClient, User } from "@supabase/supabase-js";
 import type { Contest } from "@/app/types";
 import {
+  DEFAULT_PALETTE,
   DEFAULT_REMINDER_OFFSETS,
   PaletteId,
+  type PrevContestStatusItem,
   ReminderLeadOffset,
   ThemeId,
   canNotifyContest,
@@ -68,6 +70,7 @@ export interface CloudUserSnapshot {
   favoritePlatforms: string[];
   notificationLog: CloudNotificationLogRecord[];
   pushEndpointCount: number;
+  prevContestStatuses: Record<string, PrevContestStatusItem>;
 }
 
 export function extractBasicProfile(user: User): {
@@ -133,7 +136,7 @@ export async function loadCloudUserSnapshot(
 ): Promise<CloudUserSnapshot> {
   const basic = extractBasicProfile(user);
 
-  const [profileRes, favRes, remRes, logRes, pushRes] = await Promise.all([
+  const [profileRes, favRes, remRes, logRes, pushRes, prevStatusRes] = await Promise.all([
     supabase
       .from("profiles")
       .select(
@@ -160,6 +163,10 @@ export async function loadCloudUserSnapshot(
     supabase
       .from("push_subscriptions")
       .select("id", { count: "exact", head: true })
+      .eq("user_id", user.id),
+    supabase
+      .from("prev_contest_status")
+      .select("contest_id, platform, contest_name, practiced, saved_for_later, updated_at")
       .eq("user_id", user.id),
   ]);
 
@@ -190,7 +197,10 @@ export async function loadCloudUserSnapshot(
     displayName: row?.display_name ?? basic.displayName,
     avatarUrl: row?.avatar_url ?? basic.avatarUrl,
     timezone: row?.timezone ?? "Asia/Kolkata",
-    palette: row?.palette === "forest" ? "forest" : "violet",
+    palette:
+      row?.palette === "forest" || row?.palette === "violet" || row?.palette === "copper"
+        ? (row.palette as PaletteId)
+        : DEFAULT_PALETTE,
     theme: row?.theme === "light" ? "light" : "dark",
     soundEnabled: Boolean(row?.sound_enabled),
     defaultReminderOffsets: (() => {
@@ -240,6 +250,19 @@ export async function loadCloudUserSnapshot(
     errorMessage: l.error_message ?? null,
   }));
 
+  const prevContestStatuses: Record<string, PrevContestStatusItem> = {};
+  for (const rowItem of prevStatusRes.data ?? []) {
+    if (typeof rowItem.contest_id !== "string") continue;
+    prevContestStatuses[rowItem.contest_id] = {
+      contestId: rowItem.contest_id,
+      platform: rowItem.platform ?? "",
+      contestName: rowItem.contest_name ?? undefined,
+      practiced: Boolean(rowItem.practiced),
+      savedForLater: Boolean(rowItem.saved_for_later),
+      updatedAtMs: Date.parse(rowItem.updated_at ?? "") || Date.now(),
+    };
+  }
+
   return {
     profile,
     reminders,
@@ -247,6 +270,7 @@ export async function loadCloudUserSnapshot(
     favoritePlatforms,
     notificationLog,
     pushEndpointCount: pushRes.count ?? 0,
+    prevContestStatuses,
   };
 }
 

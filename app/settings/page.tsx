@@ -1,28 +1,64 @@
 "use client";
 
-import { Moon, Palette, Sun, Volume2, VolumeX } from "lucide-react";
+import Link from "next/link";
+import { Check, Moon, Palette, Sun, Volume2, VolumeX } from "lucide-react";
 import type { PaletteId } from "@/lib/prefs";
 import { applyThemeWithTransition, useClientPrefs, useContestData } from "@/lib/use-contests";
 import AppShell from "@/components/AppShell";
+import { PageHeader, Section } from "@/components/LayoutPrimitives";
 import TzPicker from "@/components/TzPicker";
 
 const PALETTE_OPTIONS: {
   id: PaletteId;
   name: string;
   description: string;
-  swatches: string[];
+  preview: {
+    bg: string;
+    surface: string;
+    primary: string;
+    primaryInk: string;
+    bell: string;
+    text: string;
+  };
 }[] = [
   {
-    id: "violet",
-    name: "Indigo Violet (Default)",
-    description: "Deep indigo-black backgrounds, layered violet surfaces, crisp amber bell accent.",
-    swatches: ["#0B0A16", "#131124", "#6D4AFF", "#FFC145"],
+    id: "copper",
+    name: "Copper Editorial",
+    description: "Warm charcoal surfaces, copper accents, and an amber bell highlight.",
+    preview: {
+      bg: "#14100E",
+      surface: "#1E1815",
+      primary: "#E8985A",
+      primaryInk: "#14100E",
+      bell: "#FFC145",
+      text: "#F3EBE2",
+    },
   },
   {
     id: "forest",
     name: "Midnight Forest",
-    description: "Ink green-black base, deep forest surfaces, high-contrast lime primary & mint accent.",
-    swatches: ["#111914", "#202D25", "#C5F36B", "#78B9B0"],
+    description: "Deep forest-ink backdrop with high-contrast lime and mint accents.",
+    preview: {
+      bg: "#111914",
+      surface: "#202D25",
+      primary: "#C5F36B",
+      primaryInk: "#111914",
+      bell: "#FFC145",
+      text: "#E9E8DC",
+    },
+  },
+  {
+    id: "violet",
+    name: "Indigo Violet",
+    description: "Indigo-black surfaces paired with electric violet controls.",
+    preview: {
+      bg: "#0B0A16",
+      surface: "#131124",
+      primary: "#6D4AFF",
+      primaryInk: "#FFFFFF",
+      bell: "#FFC145",
+      text: "#F5F3FF",
+    },
   },
 ];
 
@@ -45,22 +81,19 @@ export default function SettingsPage() {
       isRefreshing={isValidating}
       mounted={mounted}
     >
-      <div className="mb-6">
-        <h1 className="h1 mb-1">Settings</h1>
-        <p className="text-xs sm:text-sm" style={{ color: "var(--text-secondary)" }}>
-          Swap design palettes, theme mode, timezone, and audio cues. All tokens update via CSS variables.
-        </p>
-      </div>
+      <PageHeader
+        title="Settings"
+        description="Choose a color palette, light or dark mode, timezone, and sound alerts."
+      />
 
-      <div className="space-y-5 max-w-2xl">
-        {/* Palette Switcher (1B) */}
-        <section className="detail-stat-card" aria-label="Color palette">
-          <span className="detail-stat-label inline-flex items-center gap-1.5 mb-3">
-            <Palette size={12} aria-hidden="true" />
-            <span>Color Palette</span>
-          </span>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+      <div className="max-w-3xl">
+        {/* Palette Switcher with live mini-previews */}
+        <Section
+          title="Color Palette"
+          subtitle="Saved automatically in this browser, and synced to your Google account when signed in."
+          ariaLabel="Color palette"
+        >
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 items-stretch">
             {PALETTE_OPTIONS.map((opt) => {
               const active = mounted && palette === opt.id;
               return (
@@ -69,93 +102,144 @@ export default function SettingsPage() {
                   type="button"
                   onClick={() => setPalette(opt.id)}
                   aria-pressed={active}
-                  className="p-3 rounded-md border text-left transition-colors"
+                  className="detail-stat-card flex flex-col justify-between text-left transition-colors"
                   style={{
-                    background: active ? "var(--accent-glow)" : "var(--bg-overlay)",
                     borderColor: active ? "var(--accent-primary)" : "var(--border)",
+                    background: active ? "var(--accent-glow)" : "var(--bg-raised)",
                   }}
                 >
-                  <div className="flex items-center justify-between gap-2 mb-1.5">
-                    <span className="text-sm font-semibold" style={{ color: "var(--text-primary)" }}>
-                      {opt.name}
-                    </span>
-                    <div className="flex items-center gap-1" aria-hidden="true">
-                      {opt.swatches.map((hex) => (
+                  <div>
+                    {/* Mini live palette preview */}
+                    <div
+                      className="rounded-md p-2.5 mb-3 border"
+                      style={{
+                        background: opt.preview.bg,
+                        borderColor: "rgba(255,255,255,0.08)",
+                      }}
+                      aria-hidden="true"
+                    >
+                      <div className="flex items-center justify-between mb-2">
                         <span
-                          key={hex}
-                          className="w-3 h-3 rounded-full border"
-                          style={{ background: hex, borderColor: "var(--border-hover)" }}
+                          className="inline-block w-2.5 h-2.5 rounded-full"
+                          style={{ background: opt.preview.bell }}
                         />
-                      ))}
+                        <span
+                          className="text-[9px] font-mono px-1.5 py-0.5 rounded font-semibold"
+                          style={{
+                            background: opt.preview.primary,
+                            color: opt.preview.primaryInk,
+                          }}
+                        >
+                          LIVE
+                        </span>
+                      </div>
+                      <div
+                        className="rounded p-2 flex items-center justify-between gap-2"
+                        style={{ background: opt.preview.surface }}
+                      >
+                        <div className="space-y-1 flex-1">
+                          <div
+                            className="h-1.5 w-3/4 rounded"
+                            style={{ background: opt.preview.text, opacity: 0.85 }}
+                          />
+                          <div
+                            className="h-1 w-1/2 rounded"
+                            style={{ background: opt.preview.text, opacity: 0.45 }}
+                          />
+                        </div>
+                        <span
+                          className="w-4 h-4 rounded-sm flex-shrink-0"
+                          style={{ background: opt.preview.primary }}
+                        />
+                      </div>
                     </div>
+
+                    <div className="flex items-center justify-between gap-2 mb-1">
+                      <span className="text-sm font-semibold inline-flex items-center gap-1.5" style={{ color: "var(--text-primary)" }}>
+                        <Palette size={13} aria-hidden="true" />
+                        <span>{opt.name}</span>
+                      </span>
+                      {active && (
+                        <Check size={14} style={{ color: "var(--accent-text)" }} aria-hidden="true" />
+                      )}
+                    </div>
+                    <p className="text-xs leading-relaxed" style={{ color: "var(--text-muted)" }}>
+                      {opt.description}
+                    </p>
                   </div>
-                  <p className="text-xs leading-snug" style={{ color: "var(--text-muted)" }}>
-                    {opt.description}
-                  </p>
                 </button>
               );
             })}
           </div>
-        </section>
+        </Section>
 
-        {/* Theme Mode */}
-        <section className="detail-stat-card flex items-center justify-between gap-4" aria-label="Theme mode">
-          <div>
-            <span className="detail-stat-label">Appearance</span>
-            <p className="text-xs" style={{ color: "var(--text-muted)" }}>
-              Toggle between crafted dark surfaces and designed off-white light surfaces.
-            </p>
-          </div>
-          <div className="inline-flex gap-2">
-            <button
-              type="button"
-              onClick={(e) => applyThemeWithTransition("dark", e.clientX, e.clientY)}
-              aria-pressed={mounted && theme === "dark"}
-              className={`chip ${mounted && theme === "dark" ? "active" : ""}`}
-            >
-              <Moon size={13} aria-hidden="true" />
-              <span>Dark</span>
-            </button>
-            <button
-              type="button"
-              onClick={(e) => applyThemeWithTransition("light", e.clientX, e.clientY)}
-              aria-pressed={mounted && theme === "light"}
-              className={`chip ${mounted && theme === "light" ? "active" : ""}`}
-            >
-              <Sun size={13} aria-hidden="true" />
-              <span>Light</span>
-            </button>
-          </div>
-        </section>
+        <Section title="Preferences" ariaLabel="Theme, timezone and audio settings">
+          <div className="grid grid-cols-1 gap-4">
+            <div className="detail-stat-card flex items-center justify-between gap-4">
+              <div>
+                <span className="detail-stat-label">Appearance</span>
+                <p className="text-xs" style={{ color: "var(--text-muted)" }}>
+                  Switch between dark surfaces and warm light surfaces.
+                </p>
+              </div>
+              <div className="inline-flex gap-2">
+                <button
+                  type="button"
+                  onClick={(e) => applyThemeWithTransition("dark", e.clientX, e.clientY)}
+                  aria-pressed={mounted && theme === "dark"}
+                  className={`chip ${mounted && theme === "dark" ? "active" : ""}`}
+                >
+                  <Moon size={13} aria-hidden="true" />
+                  <span>Dark</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={(e) => applyThemeWithTransition("light", e.clientX, e.clientY)}
+                  aria-pressed={mounted && theme === "light"}
+                  className={`chip ${mounted && theme === "light" ? "active" : ""}`}
+                >
+                  <Sun size={13} aria-hidden="true" />
+                  <span>Light</span>
+                </button>
+              </div>
+            </div>
 
-        {/* Timezone & Audio */}
-        <section className="detail-stat-card flex items-center justify-between gap-4" aria-label="Timezone settings">
-          <div>
-            <span className="detail-stat-label">Timezone</span>
-            <p className="text-xs" style={{ color: "var(--text-muted)" }}>
-              Used across dashboard cards, timeline axis, and calendar days.
-            </p>
-          </div>
-          {mounted && <TzPicker value={timezone} onChange={setTimezone} />}
-        </section>
+            <div className="detail-stat-card flex items-center justify-between gap-4">
+              <div>
+                <span className="detail-stat-label">Timezone</span>
+                <p className="text-xs" style={{ color: "var(--text-muted)" }}>
+                  Applied across contest cards, calendar days, and the timeline.
+                </p>
+              </div>
+              {mounted && <TzPicker value={timezone} onChange={setTimezone} />}
+            </div>
 
-        <section className="detail-stat-card flex items-center justify-between gap-4" aria-label="Sound cues">
-          <div>
-            <span className="detail-stat-label">In-tab Sound Alerts</span>
-            <p className="text-xs" style={{ color: "var(--text-muted)" }}>
-              Optional gentle toast alerts before confirmed contests start.
-            </p>
+            <div className="detail-stat-card flex items-center justify-between gap-4">
+              <div>
+                <span className="detail-stat-label">In-tab Sound Alerts</span>
+                <p className="text-xs" style={{ color: "var(--text-muted)" }}>
+                  Play a gentle alert chime before confirmed contests start.
+                </p>
+              </div>
+              <button
+                type="button"
+                className={`chip ${soundOn ? "active" : ""}`}
+                aria-pressed={soundOn}
+                onClick={toggleSound}
+              >
+                {soundOn ? <Volume2 size={13} /> : <VolumeX size={13} />}
+                <span>{soundOn ? "On" : "Off"}</span>
+              </button>
+            </div>
           </div>
-          <button
-            type="button"
-            className={`chip ${soundOn ? "active" : ""}`}
-            aria-pressed={soundOn}
-            onClick={toggleSound}
-          >
-            {soundOn ? <Volume2 size={13} /> : <VolumeX size={13} />}
-            <span>{soundOn ? "On" : "Off"}</span>
-          </button>
-        </section>
+
+          <p className="text-xs mt-4" style={{ color: "var(--text-muted)" }}>
+            Looking to change your default &ldquo;Remind me before&rdquo; times?{" "}
+            <Link href="/reminders" className="underline" style={{ color: "var(--accent-text)" }}>
+              Edit default reminders &rarr;
+            </Link>
+          </p>
+        </Section>
       </div>
     </AppShell>
   );

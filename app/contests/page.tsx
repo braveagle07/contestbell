@@ -10,6 +10,7 @@ import PlatformFilters from "@/components/PlatformFilters";
 import ContestSectionComponent from "@/components/ContestSection";
 import ContestMode from "@/components/ContestMode";
 import { SectionSkeleton, ErrorState } from "@/components/LoadingStates";
+import { PageHeader } from "@/components/LayoutPrimitives";
 
 export default function AllContestsPage() {
   const {
@@ -76,12 +77,10 @@ export default function AllContestsPage() {
         isRefreshing={isValidating}
         mounted={mounted}
       >
-        <div className="mb-6">
-          <h1 className="h1 mb-1">All Contests</h1>
-          <p className="text-xs sm:text-sm" style={{ color: "var(--text-secondary)" }}>
-            Full upcoming directory across {availablePlatforms.length} active platforms.
-          </p>
-        </div>
+        <PageHeader
+          title="All Contests"
+          description={`Full upcoming directory across ${availablePlatforms.length} active platforms.`}
+        />
 
         <div className="flex flex-col sm:flex-row gap-3 mb-4">
           <div className="relative flex-1 max-w-md">
@@ -135,7 +134,7 @@ export default function AllContestsPage() {
         )}
 
         {data && mounted && (
-          <div className="flex flex-col gap-10">
+          <div className="flex flex-col gap-8">
             {sections.map((section) => {
               const items = filtered.filter(
                 (c) => categorizeContest(c, timezone, effectiveNow) === section

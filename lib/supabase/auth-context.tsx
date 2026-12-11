@@ -25,6 +25,7 @@ import {
 import {
   DEFAULT_REMINDER_OFFSETS,
   type PaletteId,
+  type PrevContestStatusItem,
   type ReminderLeadOffset,
   type ThemeId,
   canNotifyContest,
@@ -41,6 +42,7 @@ export interface AuthContextValue {
   cloudFavoritePlatforms: string[];
   notificationLog: CloudNotificationLogRecord[];
   pushEndpointCount: number;
+  cloudPrevContestStatuses: Record<string, PrevContestStatusItem>;
   pendingImport: LocalImportSummary | null;
   importing: boolean;
   authError: string | null;
@@ -76,6 +78,10 @@ export interface AuthContextValue {
     scheduledForIso?: string;
     errorMessage?: string;
   }) => Promise<void>;
+  setCloudPrevContestStatus: (
+    contestId: string,
+    patch: { platform: string; contestName?: string; practiced?: boolean; savedForLater?: boolean }
+  ) => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -90,6 +96,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [cloudFavoritePlatforms, setCloudFavoritePlatformsState] = useState<string[]>([]);
   const [notificationLog, setNotificationLog] = useState<CloudNotificationLogRecord[]>([]);
   const [pushEndpointCount, setPushEndpointCount] = useState<number>(0);
+  const [cloudPrevContestStatuses, setCloudPrevContestStatuses] = useState<
+    Record<string, PrevContestStatusItem>
+  >({});
   const [pendingImport, setPendingImport] = useState<LocalImportSummary | null>(null);
   const [importing, setImporting] = useState<boolean>(false);
   const [authError, setAuthError] = useState<string | null>(null);
@@ -102,6 +111,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setCloudFavoritePlatformsState([]);
     setNotificationLog([]);
     setPushEndpointCount(0);
+    setCloudPrevContestStatuses({});
     setPendingImport(null);
   }, []);
 
@@ -123,6 +133,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setCloudFavoritePlatformsState(snapshot.favoritePlatforms);
         setNotificationLog(snapshot.notificationLog);
         setPushEndpointCount(snapshot.pushEndpointCount);
+        setCloudPrevContestStatuses(snapshot.prevContestStatuses);
 
         // Apply account visual prefs locally without re-prompting
         localPrefs.setPalette(snapshot.profile.palette);
@@ -461,6 +472,38 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [user]
   );
 
+  const setCloudPrevContestStatus = useCallback(
+    async (
+      contestId: string,
+      patch: { platform: string; contestName?: string; practiced?: boolean; savedForLater?: boolean }
+    ) => {
+      const supabase = getSupabaseBrowserClient();
+      if (!supabase || !user) return;
+      const existing = cloudPrevContestStatuses[contestId];
+      const next: PrevContestStatusItem = {
+        contestId,
+        platform: patch.platform,
+        contestName: patch.contestName ?? existing?.contestName,
+        practiced: patch.practiced ?? existing?.practiced ?? false,
+        savedForLater: patch.savedForLater ?? existing?.savedForLater ?? false,
+        updatedAtMs: Date.now(),
+      };
+      setCloudPrevContestStatuses((prev) => ({ ...prev, [contestId]: next }));
+      await supabase.from("prev_contest_status").upsert(
+        {
+          user_id: user.id,
+          contest_id: contestId,
+          platform: next.platform,
+          contest_name: next.contestName ?? null,
+          practiced: next.practiced,
+          saved_for_later: next.savedForLater,
+        },
+        { onConflict: "user_id,contest_id" }
+      );
+    },
+    [user, cloudPrevContestStatuses]
+  );
+
   const value = useMemo<AuthContextValue>(
     () => ({
       configured,
@@ -472,6 +515,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       cloudFavoritePlatforms,
       notificationLog,
       pushEndpointCount,
+      cloudPrevContestStatuses,
       pendingImport,
       importing,
       authError,
@@ -487,6 +531,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       toggleCloudFavoriteContest,
       setCloudFavoritePlatforms,
       appendCloudNotificationLog,
+      setCloudPrevContestStatus,
     }),
     [
       configured,
@@ -498,6 +543,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       cloudFavoritePlatforms,
       notificationLog,
       pushEndpointCount,
+      cloudPrevContestStatuses,
       pendingImport,
       importing,
       authError,
@@ -512,6 +558,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       toggleCloudFavoriteContest,
       setCloudFavoritePlatforms,
       appendCloudNotificationLog,
+      setCloudPrevContestStatus,
     ]
   );
 

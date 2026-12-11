@@ -7,6 +7,7 @@ import { useClientPrefs, useContestData } from "@/lib/use-contests";
 import { formatDisplayTime, formatDuration } from "@/lib/utils";
 import AppShell from "@/components/AppShell";
 import ContestMode from "@/components/ContestMode";
+import { PageHeader } from "@/components/LayoutPrimitives";
 import PlatformLogo from "@/components/PlatformLogo";
 
 export default function FocusHubPage() {
@@ -33,15 +34,12 @@ export default function FocusHubPage() {
         isRefreshing={isValidating}
         mounted={mounted}
       >
-        <div className="mb-6">
-          <h1 className="h1 mb-1">Focus Mode</h1>
-          <p className="text-xs sm:text-sm" style={{ color: "var(--text-secondary)" }}>
-            Choose any live or upcoming contest to enter the distraction-free countdown workspace.
-            Full BEFORE / DURING / AFTER preparation stages and focus audio arrive in Run 3.
-          </p>
-        </div>
+        <PageHeader
+          title="Focus Mode"
+          description="Pick any live or upcoming contest to open a calm countdown workspace with recent practice rounds."
+        />
 
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-stretch">
           {upcomingShort.map((c) => (
             <div
               key={c.id}
@@ -51,12 +49,13 @@ export default function FocusHubPage() {
                 <PlatformLogo platform={c.platform} size={28} />
                 <div className="min-w-0">
                   <p
-                    className="text-sm font-semibold truncate"
+                    className="text-sm font-semibold line-clamp-2"
                     style={{ fontFamily: "var(--font-heading)", color: "var(--text-primary)" }}
+                    title={c.name}
                   >
                     {c.name}
                   </p>
-                  <p className="text-xs font-mono" style={{ color: "var(--text-muted)" }}>
+                  <p className="text-xs font-mono mt-0.5" style={{ color: "var(--text-muted)" }}>
                     {c.platform} &middot; {formatDisplayTime(c.startMs, timezone)} &middot;{" "}
                     {formatDuration(c.durationSec)}
                   </p>

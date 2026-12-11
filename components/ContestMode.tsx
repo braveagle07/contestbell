@@ -15,6 +15,7 @@ import { Contest } from "@/app/types";
 import { computeCountdown, formatDisplayTime, formatDuration } from "@/lib/utils";
 import { useNow } from "@/lib/now";
 import PlatformLogo from "./PlatformLogo";
+import PracticeBeforeList from "./PracticeBeforeList";
 
 interface ContestModeProps {
   contest: Contest;
@@ -484,6 +485,11 @@ export default function ContestMode({
             ? "Round is live now. Stay locked in."
             : "Press Esc anytime to return to the schedule."}
         </p>
+
+        {/* Practice before this contest — latest 3 completed rounds of same series */}
+        <div className="w-full mt-6">
+          <PracticeBeforeList contest={contest} tz={tz} compact onDarkSurface />
+        </div>
       </div>
     </div>
   );

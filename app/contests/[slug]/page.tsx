@@ -18,8 +18,11 @@ export async function generateMetadata({
   const { slug } = await params;
 
   try {
-    const snapshot = await getContestsSnapshot();
-    const contest = findContestBySlug(snapshot.contests, slug);
+    const snapshot = await Promise.race([
+      getContestsSnapshot(),
+      new Promise<null>((resolve) => setTimeout(() => resolve(null), 2500)),
+    ]);
+    const contest = snapshot ? findContestBySlug(snapshot.contests, slug) : null;
     if (!contest) {
       return {
         title: "Contest Details — ContestBell",
@@ -57,9 +60,12 @@ async function ContestDetailLoader({
   let initialClashes: Contest[] = [];
 
   try {
-    const snapshot = await getContestsSnapshot();
-    const match = findContestBySlug(snapshot.contests, slug);
-    if (match) {
+    const snapshot = await Promise.race([
+      getContestsSnapshot(),
+      new Promise<null>((resolve) => setTimeout(() => resolve(null), 2500)),
+    ]);
+    const match = snapshot ? findContestBySlug(snapshot.contests, slug) : null;
+    if (match && snapshot) {
       initialContest = match;
       initialClashes = findClashingContests(match, snapshot.contests);
     }

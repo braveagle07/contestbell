@@ -25,6 +25,7 @@ import {
   downloadICS,
   formatDisplayTime,
   formatDuration,
+  getDateStringInTz,
   restoreFavicon,
   setRedDotFavicon,
 } from "@/lib/utils";
@@ -43,6 +44,7 @@ import StatusBar from "@/components/StatusBar";
 import { EstimatedDataBanner, NotifDisclaimer } from "@/components/Banners";
 import { SectionSkeleton, ErrorState } from "@/components/LoadingStates";
 import HeroCard from "@/components/HeroCard";
+import { PageHeader } from "@/components/LayoutPrimitives";
 import PlatformMarquee from "@/components/PlatformMarquee";
 import ContestMode from "@/components/ContestMode";
 import PlatformLogo from "@/components/PlatformLogo";
@@ -93,6 +95,7 @@ export default function HomePage() {
 
   const [searchQuery, setSearchQuery] = useState("");
   const [mobileTab, setMobileTab] = useState<"upcoming" | "timeline">("upcoming");
+  const [selectedTimelineDate, setSelectedTimelineDate] = useState<string | null>(null);
   const [strikeSeq, setStrikeSeq] = useState(0);
   const [highlightedContestId, setHighlightedContestId] = useState<string | null>(null);
   const [contestModeContest, setContestModeContest] = useState<Contest | null>(null);
@@ -306,36 +309,36 @@ export default function HomePage() {
         mounted={mounted}
       >
         {/* Welcome Header & Honest Live Telemetry */}
-        <section className="mb-6" aria-label="Dashboard overview">
-          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 mb-4">
-            <div>
-              <h1 className="h1 mb-1">
-                {auth.user
-                  ? `Welcome back, ${(auth.profile?.displayName ?? auth.profile?.email?.split("@")[0] ?? "Coder").split(" ")[0]}`
-                  : "Command Center"}
-              </h1>
-              <p className="text-xs sm:text-sm" style={{ color: "var(--text-secondary)" }}>
-                {auth.user
-                  ? "Synced with Google account · Track upcoming rounds, manage multi-offset alerts, and enter Focus Mode."
-                  : "Signed-out local workspace · Track upcoming rounds, star favorites, and enter Focus Mode."}
-              </p>
-            </div>
-            {data && mounted && (
-              <StatusBar
-                primary={data.status.primary}
-                supplemental={data.status.supplemental}
-                cachedAt={data.cachedAt}
-              />
-            )}
-          </div>
+        <section className="mb-8" aria-label="Dashboard overview">
+          <PageHeader
+            title={
+              auth.user
+                ? `Welcome back, ${(auth.profile?.displayName ?? auth.profile?.email?.split("@")[0] ?? "Coder").split(" ")[0]}`
+                : "Command Center"
+            }
+            description={
+              auth.user
+                ? "Synced with Google · Track upcoming rounds, manage reminders, and open Focus Mode."
+                : "Signed-out local workspace · Track upcoming rounds, star favorites, and open Focus Mode."
+            }
+            action={
+              data && mounted ? (
+                <StatusBar
+                  primary={data.status.primary}
+                  supplemental={data.status.supplemental}
+                  cachedAt={data.cachedAt}
+                />
+              ) : undefined
+            }
+          />
 
           {data && (
-            <div className="grid grid-cols-3 gap-2.5 sm:gap-3">
-              <div className="detail-stat-card !py-3">
+            <div className="grid grid-cols-3 gap-4">
+              <div className="detail-stat-card">
                 <span className="detail-stat-label">Upcoming</span>
                 <p className="detail-stat-value text-lg">{activeContests.length}</p>
               </div>
-              <div className="detail-stat-card !py-3">
+              <div className="detail-stat-card">
                 <span className="detail-stat-label">Live Now</span>
                 <p
                   className="detail-stat-value text-lg"
@@ -344,7 +347,7 @@ export default function HomePage() {
                   {liveCount}
                 </p>
               </div>
-              <div className="detail-stat-card !py-3">
+              <div className="detail-stat-card">
                 <span className="detail-stat-label">Platforms</span>
                 <p className="detail-stat-value text-lg">{availablePlatforms.length}</p>
               </div>
@@ -366,7 +369,7 @@ export default function HomePage() {
         )}
 
         {!loading && heroRanking.primary && mounted && (
-          <div className="grid grid-cols-1 xl:grid-cols-3 gap-4 mb-6 items-stretch">
+          <div className="grid grid-cols-1 xl:grid-cols-3 gap-4 mb-8 items-stretch">
             <div className="xl:col-span-2 flex flex-col">
               <HeroCard
                 contest={heroRanking.primary}
@@ -413,7 +416,7 @@ export default function HomePage() {
                       </div>
                     </div>
                     <p className="text-xs leading-relaxed mb-3" style={{ color: "var(--text-muted)" }}>
-                      Distraction-free contest clock. Prep checklists and focus audio ship in Run 3.
+                      Distraction-free contest clock paired with the last three rounds of the same series.
                     </p>
                   </div>
 
@@ -581,7 +584,7 @@ export default function HomePage() {
           <>
             {/* Upcoming Contest Sections (always visible on md+, gated by tab on mobile) */}
             <div className={mobileTab === "upcoming" ? "block" : "hidden md:block"}>
-              <div className="flex flex-col gap-10">
+              <div className="flex flex-col gap-8">
                 {SECTIONS.map((section) => (
                   <ContestSectionComponent
                     key={section}
@@ -602,28 +605,38 @@ export default function HomePage() {
               </div>
             </div>
 
-            {/* Secondary Bottom Band: Time Ribbon (below list on md+, Timeline tab on mobile) + Mini-Month */}
+            {/* Secondary Bottom Band: 32px gap above; equal-height Timeline + Mini-Month */}
             {filtered.length > 0 && (
               <div
-                className={`mt-10 grid grid-cols-1 xl:grid-cols-3 gap-4 items-start ${mobileTab === "timeline" ? "block" : "hidden md:grid"
+                className={`mt-8 grid grid-cols-1 xl:grid-cols-3 gap-4 items-stretch ${mobileTab === "timeline" ? "block" : "hidden md:grid"
                   }`}
               >
-                <div className="xl:col-span-2">
+                <div className="xl:col-span-2 min-w-0">
                   <TimeRibbon
                     contests={filtered}
                     tz={timezone}
                     nowMs={nowMs}
+                    selectedDate={
+                      selectedTimelineDate ??
+                      (nowMs !== null ? getDateStringInTz(new Date(nowMs), timezone) : undefined)
+                    }
+                    onSelectDate={setSelectedTimelineDate}
                     highlightedContestId={highlightedContestId}
                     onHoverContest={setHighlightedContestId}
                     notifScheduled={notifScheduled}
                     onScheduleNotif={handleScheduleNotif}
                   />
                 </div>
-                <div>
+                <div className="min-w-0">
                   <CalendarMiniMonth
                     contests={activeContests}
                     tz={timezone}
                     nowMs={nowMs}
+                    selectedDate={
+                      selectedTimelineDate ??
+                      (nowMs !== null ? getDateStringInTz(new Date(nowMs), timezone) : undefined)
+                    }
+                    onSelectDate={setSelectedTimelineDate}
                   />
                 </div>
               </div>

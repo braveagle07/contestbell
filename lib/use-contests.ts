@@ -5,10 +5,12 @@ import useSWR from "swr";
 import type { ApiResponse, Contest } from "@/app/types";
 import { calibrateServerClock, useNow } from "@/lib/now";
 import {
+  DEFAULT_PALETTE,
   DEFAULT_REMINDER_OFFSETS,
   type LocalDeliveryLogEntry,
   PREFS_CHANGE_EVENT,
   type PaletteId,
+  type PrevContestStatusItem,
   REMINDER_OFFSET_MS,
   type ReminderLeadOffset,
   type ThemeId,
@@ -176,7 +178,7 @@ export function useClientPrefs() {
   const palette = useSyncExternalStore<PaletteId>(
     subscribeClientPrefs,
     () => localPrefs.getPalette(),
-    () => "violet"
+    () => DEFAULT_PALETTE
   );
   const setPalette = useCallback(
     (p: PaletteId) => {
@@ -522,6 +524,34 @@ export function useClientPrefs() {
     [armTimersForContest, auth, clearTimersForContest, getContestOffsets, timezone]
   );
 
+  const localPrevStatusJson = useSyncExternalStore(
+    subscribeClientPrefs,
+    () => JSON.stringify(localPrefs.getPrevContestStatuses()),
+    () => "{}"
+  );
+  const prevContestStatuses = useMemo<Record<string, PrevContestStatusItem>>(
+    () =>
+      isSignedIn
+        ? auth.cloudPrevContestStatuses
+        : (JSON.parse(localPrevStatusJson) as Record<string, PrevContestStatusItem>),
+    [isSignedIn, auth.cloudPrevContestStatuses, localPrevStatusJson]
+  );
+
+  const setPrevContestStatus = useCallback(
+    (
+      contestId: string,
+      patch: { platform: string; contestName?: string; practiced?: boolean; savedForLater?: boolean }
+    ) => {
+      if (auth.user) {
+        void auth.setCloudPrevContestStatus(contestId, patch);
+      } else {
+        localPrefs.setPrevContestStatus(contestId, patch);
+        notifyUiPrefs();
+      }
+    },
+    [auth]
+  );
+
   return {
     timezone,
     setTimezone,
@@ -542,6 +572,8 @@ export function useClientPrefs() {
     toggleFavorite,
     toggleMute,
     notificationLog,
+    prevContestStatuses,
+    setPrevContestStatus,
     scheduleNotification,
   };
 }

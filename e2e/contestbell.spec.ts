@@ -259,6 +259,94 @@ async function mockApi(
       body: JSON.stringify(body),
     });
   });
+
+  await page.route("**/api/previous-contests*", async (route) => {
+    const url = new URL(route.request().url());
+    const platform = url.searchParams.get("platform") ?? "";
+    const name = url.searchParams.get("name") ?? "";
+    const anchor = BASE_NOW;
+
+    if (platform === "CodeChef") {
+      const n = Number(name.match(/Starters\s*#?(\d+)/i)?.[1] ?? 268);
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          supported: true,
+          seriesLabel: "Starters",
+          items: [1, 2, 3].map((k) => ({
+            id: `CodeChef:START${n - k}`,
+            title: `Starters ${n - k}`,
+            platform: "CodeChef",
+            series: "Starters",
+            startMs: anchor - k * 7 * DAY,
+            endMs: anchor - k * 7 * DAY + 7200_000,
+            contestUrl: `https://www.codechef.com/START${n - k}`,
+            problemsUrl: null,
+          })),
+        }),
+      });
+      return;
+    }
+
+    if (platform === "Codeforces") {
+      const div = name.match(/\bDiv\.?\s*[1-4]\b/i)?.[0] ?? "Div. 2";
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          supported: true,
+          seriesLabel: div,
+          items: [1, 2, 3].map((k) => ({
+            id: `Codeforces:${2290 - k}`,
+            title: `Codeforces Round ${998 - k} (${div})`,
+            platform: "Codeforces",
+            series: div,
+            isFallback: false,
+            startMs: anchor - k * 7 * DAY,
+            endMs: anchor - k * 7 * DAY + 7200_000,
+            contestUrl: `https://codeforces.com/contest/${2290 - k}`,
+            problemsUrl: `https://codeforces.com/contest/${2290 - k}/problems`,
+          })),
+        }),
+      });
+      return;
+    }
+
+    if (platform === "AtCoder") {
+      const n = Number(name.match(/(\d+)/)?.[1] ?? 488);
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          supported: true,
+          seriesLabel: "ABC",
+          items: [1, 2, 3].map((k) => ({
+            id: `AtCoder:abc${n - k}`,
+            title: `AtCoder Beginner Contest ${n - k}`,
+            platform: "AtCoder",
+            series: "ABC",
+            startMs: anchor - k * 7 * DAY,
+            endMs: anchor - k * 7 * DAY + 6000_000,
+            contestUrl: `https://atcoder.jp/contests/abc${n - k}`,
+            problemsUrl: `https://atcoder.jp/contests/abc${n - k}/tasks`,
+          })),
+        }),
+      });
+      return;
+    }
+
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        supported: false,
+        seriesLabel: null,
+        items: [],
+        message: `Previous contests not available for ${platform}.`,
+      }),
+    });
+  });
 }
 
 test.describe("ContestBell production E2E", () => {
@@ -914,10 +1002,10 @@ test.describe("ContestBell production E2E", () => {
     const severeTasks = perfMetrics.longTasks.filter((d) => d > 200);
     expect(severeTasks, "No long tasks > 200ms during scrub").toEqual([]);
 
-    // Reset scrub to Now, switch to light theme, hover pill + capture light ribbon+row view
-    const nowBtn = perfPage.getByRole("button", { name: /Jump timeline back to Now/i });
-    if (await nowBtn.count()) {
-      await nowBtn.click();
+    // Reset zoom to today, switch to light theme, hover pill + capture light ribbon+row view
+    const todayBtn = perfPage.getByRole("button", { name: /Jump timeline to Today/i });
+    if (await todayBtn.count()) {
+      await todayBtn.click();
     }
     await perfPage.getByRole("button", { name: /Switch to light theme/i }).first().click();
     await perfPage.waitForTimeout(550);
@@ -1036,10 +1124,10 @@ test.describe("ContestBell production E2E", () => {
     await mCtx.close();
   });
 
-  test("1B palettes (violet & forest) pass axe AA contrast in light & dark, desktop & mobile screenshots", async ({
+  test("1B palettes (copper, violet & forest) pass axe AA contrast in light & dark, desktop & mobile screenshots", async ({
     browser,
   }) => {
-    for (const palette of ["violet", "forest"] as const) {
+    for (const palette of ["copper", "violet", "forest"] as const) {
       for (const theme of ["dark", "light"] as const) {
         const context = await browser.newContext({
           viewport: { width: 1440, height: 900 },
@@ -1134,7 +1222,7 @@ test.describe("ContestBell production E2E", () => {
     await context.close();
   });
 
-  test("Run 2: Google auth UI, multi-offset 24h/1h/15m/Start reminders, push/iOS guidance, delivery log & mobile", async ({
+  test("Run 2 & Polish: Reminders redesign, Date-synced Timeline + Calendar, Long-running, Focus Practice-before & Copper palette", async ({
     browser,
   }) => {
     const context = await browser.newContext({
@@ -1145,7 +1233,7 @@ test.describe("ContestBell production E2E", () => {
     await page.clock.install({ time: BASE_NOW });
     await page.addInitScript(() => {
       window.localStorage.setItem("cb-theme", "dark");
-      window.localStorage.setItem("cb-palette", "violet");
+      window.localStorage.setItem("cb-palette", "copper");
       window.localStorage.setItem("cb-tz-2", "Asia/Kolkata");
     });
 
@@ -1159,41 +1247,106 @@ test.describe("ContestBell production E2E", () => {
     const diag = attachDiagnostics(page);
     await page.goto("/", { waitUntil: "networkidle" });
 
-    // Trigger reminder on confirmed Hero contest & inspect inline 24h / 1h / 15m / Start offsets
+    // No duplicate wordmark in desktop top header
+    const desktopHeaderBrandVisible = await page.evaluate(() => {
+      const el = document.querySelector<HTMLElement>(".app-main-col .site-header .bell-logo");
+      return el ? getComputedStyle(el).display !== "none" : false;
+    });
+    expect(desktopHeaderBrandVisible, "Desktop top bar must not duplicate ContestBell logo").toBe(false);
+
+    // Long-running section: no green .state-live background tint, subtle Long-running badge, 32px gap before bottom timeline
+    const longRow = page.locator("#section-long-running .timetable-view .contest-row").first();
+    await expect(longRow).not.toHaveClass(/state-live/);
+    await expect(longRow).toContainText("Long-running");
+
+    // Trigger reminder on confirmed Hero contest & customize "Remind me before" chips
     const hero = page.locator("section[aria-label^='Featured contest:']");
     await hero.getByRole("button", { name: /Remind me for/i }).click();
     await expect(hero.getByRole("button", { name: /Reminder scheduled for/i })).toBeVisible();
-    await hero.getByRole("button", { name: /Customize reminder offsets/i }).click();
+    await hero.getByRole("button", { name: /Customize reminder/i }).click();
 
-    const offsetGroup = hero.getByRole("group", { name: "Reminder lead-time options" });
-    await expect(offsetGroup.getByRole("button", { name: "24h" })).toHaveAttribute("aria-pressed", "true");
-    await expect(offsetGroup.getByRole("button", { name: "1h" })).toHaveAttribute("aria-pressed", "true");
-    await expect(offsetGroup.getByRole("button", { name: "15m" })).toHaveAttribute("aria-pressed", "true");
-    await expect(offsetGroup.getByRole("button", { name: "Start" })).toHaveAttribute("aria-pressed", "true");
+    const offsetGroup = hero.getByRole("group", { name: "Remind me before options" });
+    await expect(offsetGroup.getByRole("button", { name: "24h before" })).toHaveAttribute("aria-pressed", "true");
+    await expect(offsetGroup.getByRole("button", { name: "1h before" })).toHaveAttribute("aria-pressed", "true");
+    await expect(offsetGroup.getByRole("button", { name: "15m before" })).toHaveAttribute("aria-pressed", "true");
+    await expect(offsetGroup.getByRole("button", { name: "At start" })).toHaveAttribute("aria-pressed", "true");
 
-    // Toggle off 15m offset and verify persistence on /reminders
-    await offsetGroup.getByRole("button", { name: "15m" }).click();
-    await expect(offsetGroup.getByRole("button", { name: "15m" })).toHaveAttribute("aria-pressed", "false");
+    await offsetGroup.getByRole("button", { name: "15m before" }).click();
+    await expect(offsetGroup.getByRole("button", { name: "15m before" })).toHaveAttribute("aria-pressed", "false");
 
+    // Date-synced CalendarMiniMonth + Timeline (7d / 24h / 30d + non-today date selection)
+    const calendar = page.getByLabel("Calendar mini-month");
+    const ribbon = page.locator(".time-ribbon");
+    await expect(ribbon).toContainText("in this range");
+    await ribbon.screenshot({ path: path.join(SCREENS_DIR, "timeline-7d.png") });
+
+    // Click non-today date Dec 9 (where Weekly Contest 533 starts in fixtures)
+    await calendar.getByRole("button", { name: /^9 \(2026-12-09\)/ }).click();
+    await expect(calendar.getByLabel("Contests on 2026-12-09")).toContainText("Weekly Contest 533");
+    await calendar.screenshot({ path: path.join(SCREENS_DIR, "calendar-selected.png") });
+
+    // Switch timeline to 24h on non-today Dec 9 -> must NOT show NOW marker & must show Dec 9 contests
+    await ribbon.getByRole("button", { name: "24h", exact: true }).click();
+    await expect(ribbon).toContainText("1 contest in this range");
+    await expect(ribbon.locator(".ribbon-playhead")).toHaveCount(0);
+    await ribbon.screenshot({ path: path.join(SCREENS_DIR, "timeline-24h-nontoday.png") });
+
+    // Switch to 30d -> verify clean bounds & no overflow outside .time-ribbon
+    await ribbon.getByRole("button", { name: "30d", exact: true }).click();
+    await expect(ribbon).toContainText("contests in this range");
+    await ribbon.screenshot({ path: path.join(SCREENS_DIR, "timeline-30d.png") });
+
+    const ribbonBoundsOk = await page.evaluate(() => {
+      const r = document.querySelector(".time-ribbon")?.getBoundingClientRect();
+      return r ? r.right <= window.innerWidth + 1 : false;
+    });
+    expect(ribbonBoundsOk, "Timeline card must not overflow").toBe(true);
+
+    // Focus Mode "Practice before this contest" for Codeforces (active Hero)
+    await hero.getByRole("button", { name: /Start Focus Mode/i }).click();
+    const dialog = page.getByRole("dialog", { name: /Focus mode:/i });
+    const practiceSection = dialog.getByLabel("Practice before this contest");
+    await expect(practiceSection).toContainText("Codeforces Round 997");
+    await expect(practiceSection).toContainText("Open problems");
+    await practiceSection.getByRole("button", { name: "Mark practiced" }).first().click();
+    await expect(practiceSection.getByRole("button", { name: "Practiced" }).first()).toHaveAttribute("aria-pressed", "true");
+    await page.screenshot({ path: path.join(SCREENS_DIR, "focus-practice-codeforces.png") });
+    await page.keyboard.press("Escape");
+
+    // Focus Mode "Practice before this contest" for CodeChef Starters 268
+    const ccRow = page.locator(".timetable-view .contest-row[data-contest-id='CodeChef:START268']");
+    await ccRow.getByRole("button", { name: /Focus mode for Starters 268/i }).click();
+    const ccDialog = page.getByRole("dialog", { name: /Focus mode: Starters 268/i });
+    const ccPractice = ccDialog.getByLabel("Practice before this contest");
+    await expect(ccPractice).toContainText("Starters 267");
+    await expect(ccPractice).toContainText("Starters 266");
+    await expect(ccPractice).toContainText("Starters 265");
+    await page.screenshot({ path: path.join(SCREENS_DIR, "focus-practice-codechef.png") });
+    await page.keyboard.press("Escape");
+
+    // Redesigned /reminders page checks (2-col desktop, chosen times tags, Coming soon, iPhone disclosure, 1-line delivery log)
     await page.goto("/reminders", { waitUntil: "networkidle" });
     await expect(page.locator("h1:visible")).toContainText("My Reminders");
-    await expect(page.getByLabel("Default reminder offsets")).toContainText("24h before");
-    await expect(page.getByLabel("Default reminder offsets")).toContainText("At start");
-    await expect(page.getByLabel("Background Web Push notifications")).toContainText("Add to Home Screen");
-    await expect(page.getByLabel("Background Web Push notifications")).toContainText("VAPID");
-    await expect(page.getByLabel("Scheduled contest reminders")).toContainText("Codeforces Round 999");
-    await expect(page.getByLabel("Notification delivery log")).toBeVisible();
+    await expect(page.getByLabel("Default reminders")).toContainText("24 hours before");
+    await expect(page.getByLabel("Browser and phone notifications")).toContainText("Coming soon");
+    await page.getByText("Using iPhone/iPad?").click();
+    await expect(page.getByLabel("Browser and phone notifications")).toContainText("Add to Home Screen");
+    await expect(page.getByLabel("Scheduled contests")).toContainText("Codeforces Round 999");
+    await expect(page.getByLabel("Notification delivery log")).toContainText("No reminders delivered yet.");
+    // Zero dev jargon visible
+    const remText = await page.locator("body").innerText();
+    expect(remText).not.toContain("VAPID");
+    expect(remText).not.toContain(".env.local");
 
     await page.screenshot({ path: path.join(SCREENS_DIR, "run2-reminders-dark-1440.png") });
 
-    // Verify /profile signed-out Google sign-in & no leaked provider strings
+    // /profile + /auth/callback checks
     await page.goto("/profile", { waitUntil: "networkidle" });
     await expect(
       page.getByLabel("Sign-in status").getByRole("button", { name: /Sign in with Google/i })
     ).toBeVisible();
-    await expect(page.getByLabel("Sign-in status")).toContainText("id, email, name, avatar");
+    await expect(page.getByLabel("Sign-in status")).toContainText("Only your name, email, and profile photo are saved.");
 
-    // /auth/callback error path must redirect cleanly to /profile without console errors
     await page.goto("/auth/callback?error=access_denied&error_description=User+cancelled", {
       waitUntil: "networkidle",
     });
@@ -1203,7 +1356,7 @@ test.describe("ContestBell production E2E", () => {
     await assertCleanPage(page, diag);
     await context.close();
 
-    // Mobile 390px light check on /reminders
+    // Mobile 390px light check on /reminders + Copper light theme
     const mobileCtx = await browser.newContext({
       viewport: { width: 390, height: 844 },
       timezoneId: "Asia/Kolkata",
@@ -1212,7 +1365,7 @@ test.describe("ContestBell production E2E", () => {
     await mPage.clock.install({ time: BASE_NOW });
     await mPage.addInitScript(() => {
       window.localStorage.setItem("cb-theme", "light");
-      window.localStorage.setItem("cb-palette", "violet");
+      window.localStorage.setItem("cb-palette", "copper");
       window.localStorage.setItem("cb-tz-2", "Asia/Kolkata");
     });
     await mockApi(mPage, () => ({

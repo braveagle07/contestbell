@@ -368,7 +368,7 @@ export default function AppShell({
           </div>
         </header>
 
-        <main className="container safe-x flex-1 relative z-10" style={{ paddingTop: 24, paddingBottom: 48 }}>
+        <main className="container safe-x flex-1 relative z-10" style={{ paddingTop: 28, paddingBottom: 48 }}>
           {/* Auth Error Notice (honest failure report) */}
           {auth.authError && (
             <div
@@ -458,7 +458,7 @@ export default function AppShell({
               style={{ color: "var(--text-muted)", fontFamily: "var(--font-mono)" }}
             >
               All times shown in{" "}
-              <span style={{ color: "var(--text-amber)" }}>{zoneLabel}</span> · Refreshes every 60s
+              <span style={{ color: "var(--text-amber)" }}>{zoneLabel}</span>
             </p>
             <Link
               href="/about"

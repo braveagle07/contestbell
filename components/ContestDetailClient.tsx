@@ -46,6 +46,7 @@ import ContestMode from "./ContestMode";
 import CountdownDisplay from "./CountdownDisplay";
 import LivingField from "./LivingField";
 import PlatformLogo from "./PlatformLogo";
+import PracticeBeforeList from "./PracticeBeforeList";
 import ReminderControl from "./ReminderControl";
 
 const fetcher = async (url: string): Promise<ApiResponse> => {
@@ -581,6 +582,9 @@ export default function ContestDetailClient({
                   </ul>
                 )}
               </section>
+
+              {/* Practice before this contest */}
+              <PracticeBeforeList contest={resolvedContest} tz={timezone} />
             </article>
           )}
         </main>
@@ -599,8 +603,7 @@ export default function ContestDetailClient({
               style={{ color: "var(--text-muted)", fontFamily: "var(--font-mono)" }}
             >
               All times shown in{" "}
-              <span style={{ color: "var(--text-amber)" }}>{userZoneAbbr}</span> ·{" "}
-              Refreshes every 60s
+              <span style={{ color: "var(--text-amber)" }}>{userZoneAbbr}</span>
             </p>
             <Link
               href="/about"

@@ -8,6 +8,7 @@ import { useClientPrefs, useContestData } from "@/lib/use-contests";
 import AppShell from "@/components/AppShell";
 import { MobileCard, TimetableRow } from "@/components/ContestCard";
 import ContestMode from "@/components/ContestMode";
+import { PageHeader, Section } from "@/components/LayoutPrimitives";
 import PlatformFilters from "@/components/PlatformFilters";
 
 export default function FavoritesPage() {
@@ -45,21 +46,21 @@ export default function FavoritesPage() {
         isRefreshing={isValidating}
         mounted={mounted}
       >
-        <div className="mb-6">
-          <h1 className="h1 mb-1">Favorites</h1>
-          <p className="text-xs sm:text-sm" style={{ color: "var(--text-secondary)" }}>
-            Star contests from any list to keep them pinned here.
-          </p>
-        </div>
+        <PageHeader
+          title="Favorites"
+          description="Star contests from any list to keep them pinned here."
+        />
 
-        <section className="detail-stat-card mb-6" aria-label="Preferred platforms filter">
-          <span className="detail-stat-label mb-2">Active platform filter</span>
-          <PlatformFilters
-            selected={selectedPlatforms}
-            onChange={setSelectedPlatforms}
-            platforms={availablePlatforms}
-          />
-        </section>
+        <Section ariaLabel="Preferred platforms filter">
+          <div className="detail-stat-card">
+            <span className="detail-stat-label mb-2">Active platform filter</span>
+            <PlatformFilters
+              selected={selectedPlatforms}
+              onChange={setSelectedPlatforms}
+              platforms={availablePlatforms}
+            />
+          </div>
+        </Section>
 
         {!mounted ? null : starredContests.length === 0 ? (
           <div className="detail-stat-card text-center py-12">

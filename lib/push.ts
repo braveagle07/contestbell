@@ -81,10 +81,12 @@ export async function subscribeBrowserToWebPush(): Promise<
     };
   }
   if (!info.vapidConfigured) {
+    if (process.env.NODE_ENV === "development") {
+      console.info("[ContestBell] Web Push keys are not configured for push subscription.");
+    }
     return {
       ok: false,
-      error:
-        "Server Web Push keys (VAPID) are not configured yet. Use Calendar or .ics for guaranteed alerts right now.",
+      error: "Background browser notifications are coming soon. Use Calendar or .ics in the meantime.",
     };
   }
 

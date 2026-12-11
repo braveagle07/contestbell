@@ -102,7 +102,7 @@ export default function ReminderControl({
           title={
             isScheduled
               ? `Reminded (${activeOffsets.map((o) => REMINDER_OFFSET_SHORT[o]).join(", ") || "on"})`
-              : "Remind me (24h, 1h, 15m, Start)"
+              : "Remind me (24h before, 1h before, 15m before, At start)"
           }
           style={
             isScheduled
@@ -193,7 +193,7 @@ export default function ReminderControl({
               className="btn-icon !w-8 !h-8"
               onClick={() => setExpanded(true)}
               aria-label={`Customize reminder offsets for ${contest.name}`}
-              title="Customize 24h / 1h / 15m / Start offsets"
+              title="Customize remind me before options"
             >
               <SlidersHorizontal size={12} />
             </button>
@@ -206,13 +206,13 @@ export default function ReminderControl({
             animate={{ opacity: 1, scale: 1 }}
             exit={{ opacity: 0, scale: 0.96 }}
             transition={SPRINGS.snappy}
-            className="inline-flex items-center gap-1 p-1 rounded border"
+            className="inline-flex items-center gap-1 p-1 rounded border flex-wrap"
             style={{
               borderColor: "var(--border-accent)",
               background: "var(--bg-raised)",
             }}
             role="group"
-            aria-label="Reminder lead-time options"
+            aria-label="Remind me before options"
           >
             {REMINDER_CHIP_OFFSETS.map((offset) => {
               const selected = activeOffsets.includes(offset);
@@ -233,6 +233,7 @@ export default function ReminderControl({
                     selected ? "active" : ""
                   }`}
                 >
+                  {selected && <Check size={10} aria-hidden="true" />}
                   {REMINDER_OFFSET_SHORT[offset]}
                 </button>
               );
