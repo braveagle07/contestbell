@@ -112,15 +112,14 @@ export default function PrivacyPage() {
               </li>
             </ul>
             <p>
-              For privacy questions or manual deletion assistance, contact:{" "}
+              For privacy questions or manual deletion assistance, reach out anytime. Contact:{" "}
               <a
-                href="mailto:your-address@gmail.com"
+                href="mailto:thedevasanth@gmail.com"
                 className="underline font-mono text-xs"
                 style={{ color: "var(--text-primary)" }}
               >
-                your-address@gmail.com
+                thedevasanth@gmail.com
               </a>
-              .
             </p>
           </div>
         </Section>

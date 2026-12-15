@@ -1374,8 +1374,10 @@ test.describe("ContestBell production E2E", () => {
     await expect(page.locator("h1:visible")).toContainText("Privacy Policy");
     const privacyText = await page.locator("body").innerText();
     expect(privacyText).toContain("Delete my account data");
-    expect(privacyText).toContain("your-address@gmail.com");
-    expect(privacyText).not.toContain("FILL IN YOUR EMAIL");
+    expect(privacyText).toContain("Contact: thedevasanth@gmail.com");
+    await expect(page.locator("main a[href='mailto:thedevasanth@gmail.com']:visible")).toBeVisible();
+    expect(privacyText.toLowerCase()).not.toContain("your-address");
+    expect(privacyText.toUpperCase()).not.toContain("FILL IN");
     expect(privacyText.toLowerCase()).not.toContain("clist");
     expect(privacyText.toLowerCase()).not.toContain("localhost");
     expect(privacyText).not.toContain(".env.local");
@@ -1385,8 +1387,10 @@ test.describe("ContestBell production E2E", () => {
     await expect(page).toHaveURL(/\/terms$/);
     await expect(page.locator("h1:visible")).toContainText("Terms of Service");
     const termsText = await page.locator("body").innerText();
-    expect(termsText).toContain("your-address@gmail.com");
-    expect(termsText).not.toContain("FILL IN YOUR EMAIL");
+    expect(termsText).toContain("Contact: thedevasanth@gmail.com");
+    await expect(page.locator("main a[href='mailto:thedevasanth@gmail.com']:visible")).toBeVisible();
+    expect(termsText.toLowerCase()).not.toContain("your-address");
+    expect(termsText.toUpperCase()).not.toContain("FILL IN");
     expect(termsText.toLowerCase()).not.toContain("clist");
     expect(termsText.toLowerCase()).not.toContain("localhost");
     await assertCleanPage(page, diag);
