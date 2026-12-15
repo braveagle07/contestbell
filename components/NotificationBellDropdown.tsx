@@ -347,7 +347,7 @@ export default function NotificationBellDropdown({ onBellStrike }: NotificationB
                             className="flex items-center gap-2.5 p-2 rounded-md border hover:border-[var(--border-hover)] transition-colors"
                             style={{ borderColor: "var(--border)" }}
                           >
-                            <PlatformLogo platform={c.platform} size={22} />
+                            <PlatformLogo platform={c.platform} size={28} />
                             <div className="min-w-0 flex-1">
                               <p
                                 className="text-xs font-medium truncate"

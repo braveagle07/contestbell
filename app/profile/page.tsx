@@ -398,7 +398,7 @@ export default function ProfilePage() {
                   className="flex items-center justify-between gap-3 px-4 py-3 hover:bg-[var(--bg-overlay)] transition-colors"
                 >
                   <div className="flex items-center gap-3 min-w-0">
-                    <PlatformLogo platform={item.platform} size={24} />
+                    <PlatformLogo platform={item.platform} size={28} />
                     <div className="min-w-0">
                       <p className="text-sm font-medium truncate" style={{ color: "var(--text-primary)" }}>
                         {item.name}
