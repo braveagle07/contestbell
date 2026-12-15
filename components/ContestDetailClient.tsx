@@ -46,6 +46,7 @@ import ContestMode from "./ContestMode";
 import CountdownDisplay from "./CountdownDisplay";
 import LivingField from "./LivingField";
 import PlatformLogo from "./PlatformLogo";
+import NotificationBellDropdown from "./NotificationBellDropdown";
 import PracticeBeforeList from "./PracticeBeforeList";
 import ReminderControl from "./ReminderControl";
 
@@ -260,6 +261,8 @@ export default function ContestDetailClient({
             </Link>
 
             <div style={{ flex: 1 }} />
+
+            <NotificationBellDropdown onBellStrike={() => setStrikeSeq((s) => s + 1)} />
 
             <button
               type="button"

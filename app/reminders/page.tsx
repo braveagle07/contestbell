@@ -19,6 +19,10 @@ import {
   REMINDER_OFFSET_SHORT,
   type ReminderLeadOffset,
 } from "@/lib/prefs";
+import {
+  getBrowserNotificationPermission,
+  sendTestBrowserNotification,
+} from "@/lib/notifications";
 import { detectPushSupport, subscribeBrowserToWebPush } from "@/lib/push";
 import { useAuth } from "@/lib/supabase/auth-context";
 import { useClientPrefs, useContestData } from "@/lib/use-contests";
@@ -46,6 +50,22 @@ export default function RemindersPage() {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [pushStatusMsg, setPushStatusMsg] = useState<string | null>(null);
   const [pushLoading, setPushLoading] = useState(false);
+  const [testNotifMsg, setTestNotifMsg] = useState<string | null>(null);
+  const [permState, setPermState] = useState<NotificationPermission | "unsupported" | "unknown">("unknown");
+
+  const resolvedPerm =
+    permState !== "unknown"
+      ? permState
+      : mounted
+        ? getBrowserNotificationPermission()
+        : "default";
+
+  const handleSendTestNotification = async () => {
+    setTestNotifMsg(null);
+    const res = await sendTestBrowserNotification(timezone);
+    setPermState(res.permission);
+    setTestNotifMsg(res.message);
+  };
 
   const pushSupportJson = useSyncExternalStore(
     () => () => {},
@@ -111,7 +131,7 @@ export default function RemindersPage() {
     >
       <PageHeader
         title="My Reminders"
-        description="Choose when to be alerted before confirmed contests start. Estimated schedules never trigger alerts."
+        description="Reminders notify only while ContestBell is open in a browser tab. Estimated contests never notify; Calendar and .ics exports always work."
       />
 
       {/* Two columns on desktop (~65% left / ~35% right), single column on mobile */}
@@ -316,10 +336,44 @@ export default function RemindersPage() {
               )}
             </div>
 
-            <p className="text-xs leading-relaxed mb-4" style={{ color: "var(--text-secondary)" }}>
-              In-tab alerts fire while ContestBell is open. For offline alerts anywhere, add rounds to
-              Calendar or download an .ics file.
+            <p className="text-xs leading-relaxed mb-3" style={{ color: "var(--text-secondary)" }}>
+              In-tab reminders only fire while ContestBell is open. Calendar downloads (.ics) always
+              work offline even when your browser is closed.
             </p>
+
+            <div className="mb-4 p-2.5 rounded-md border text-xs" style={{ borderColor: "var(--border)", background: "var(--bg-overlay)" }}>
+              <div className="flex items-center justify-between gap-2 mb-2 flex-wrap">
+                <span style={{ color: "var(--text-secondary)" }}>
+                  Browser notifications:{" "}
+                  <strong style={{ color: "var(--text-primary)" }}>
+                    {resolvedPerm === "granted"
+                      ? "Allowed"
+                      : resolvedPerm === "denied"
+                        ? "Blocked in browser settings"
+                        : resolvedPerm === "unsupported"
+                          ? "Unsupported"
+                          : "Ask on action"}
+                  </strong>
+                </span>
+                <button
+                  type="button"
+                  className="btn-ghost !text-xs"
+                  onClick={() => void handleSendTestNotification()}
+                >
+                  <BellRing size={12} aria-hidden="true" />
+                  <span>Send test notification</span>
+                </button>
+              </div>
+              {testNotifMsg && (
+                <p
+                  role="status"
+                  className="text-xs font-medium"
+                  style={{ color: resolvedPerm === "denied" ? "var(--danger-text, #E5646B)" : "var(--accent-text)" }}
+                >
+                  {testNotifMsg}
+                </p>
+              )}
+            </div>
 
             {pushStatusMsg && (
               <p className="text-xs font-mono mb-3" role="status" style={{ color: "var(--accent-text)" }}>
@@ -333,10 +387,10 @@ export default function RemindersPage() {
                   type="button"
                   disabled
                   className="btn-ghost opacity-65 cursor-not-allowed !text-xs"
-                  aria-label="Background push alerts — coming soon"
+                  aria-label="Background alerts (tab closed) — coming soon"
                 >
                   <BellRing size={13} aria-hidden="true" />
-                  <span>Background alerts — Coming soon</span>
+                  <span>Background alerts (tab closed) — Coming soon</span>
                 </button>
               ) : (
                 <button

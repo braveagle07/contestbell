@@ -302,6 +302,7 @@ export default function HomePage() {
 
       <AppShell
         strikeSeq={strikeSeq}
+        onBellStrike={() => setStrikeSeq((s) => s + 1)}
         liveCount={liveCount}
         availablePlatforms={availablePlatforms}
         onRefresh={() => void mutate()}

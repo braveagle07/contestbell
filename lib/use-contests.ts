@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from "react";
+import { useCallback, useMemo, useSyncExternalStore } from "react";
 import useSWR from "swr";
 import type { ApiResponse, Contest } from "@/app/types";
 import { calibrateServerClock, useNow } from "@/lib/now";
@@ -11,15 +11,14 @@ import {
   PREFS_CHANGE_EVENT,
   type PaletteId,
   type PrevContestStatusItem,
-  REMINDER_OFFSET_MS,
   type ReminderLeadOffset,
   type ThemeId,
   canNotifyContest,
   localPrefs,
 } from "@/lib/prefs";
-import { ALL_PLATFORMS, BRAND_LOGOS } from "@/lib/platforms";
+import { ALL_PLATFORMS } from "@/lib/platforms";
 import { useAuth } from "@/lib/supabase/auth-context";
-import { detectTimezone, formatDisplayTime, normalizeTimezone } from "@/lib/utils";
+import { detectTimezone, normalizeTimezone } from "@/lib/utils";
 
 const STORAGE_SOUND = "cb-sound";
 const UI_PREFS_EVENT = "cb-ui-prefs-change";
@@ -35,13 +34,6 @@ export interface UnifiedNotificationLogItem {
   deliveredAtMs: number;
   errorMessage?: string | null;
 }
-
-const OFFSET_TITLES: Record<ReminderLeadOffset, string> = {
-  "24h": "Contest tomorrow",
-  "1h": "Starts in 1 hour",
-  "15m": "Starts in 15 minutes",
-  at_start: "Contest starting now",
-};
 
 export function notifyUiPrefs(): void {
   if (typeof window !== "undefined") {
@@ -143,7 +135,6 @@ export function useContestData() {
 export function useClientPrefs() {
   const auth = useAuth();
   const isSignedIn = Boolean(auth.user);
-  const timerMapRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
 
   const localTimezone = useSyncExternalStore(
     subscribeClientPrefs,
@@ -341,80 +332,6 @@ export function useClientPrefs() {
     notifyUiPrefs();
   }, []);
 
-  const clearTimersForContest = useCallback((contestId: string) => {
-    for (const [key, timer] of timerMapRef.current.entries()) {
-      if (key.startsWith(`${contestId}::`)) {
-        clearTimeout(timer);
-        timerMapRef.current.delete(key);
-      }
-    }
-  }, []);
-
-  useEffect(() => {
-    const timers = timerMapRef.current;
-    return () => {
-      for (const t of timers.values()) clearTimeout(t);
-      timers.clear();
-    };
-  }, []);
-
-  const armTimersForContest = useCallback(
-    (contest: Contest, offsets: ReminderLeadOffset[]) => {
-      clearTimersForContest(contest.id);
-      if (!canNotifyContest(contest)) return false;
-      if (typeof window === "undefined" || !("Notification" in window)) return false;
-      if (Notification.permission !== "granted") return false;
-
-      const start = contest.startMs ?? Date.parse(contest.startTime);
-      const now = Date.now();
-      let armedCount = 0;
-
-      for (const offset of offsets) {
-        const fireAt = start - REMINDER_OFFSET_MS[offset];
-        const delay = fireAt - now;
-        if (delay <= 0 || delay > 7 * 86_400_000) continue;
-
-        const timerKey = `${contest.id}::${offset}`;
-        const timer = setTimeout(() => {
-          timerMapRef.current.delete(timerKey);
-          const timeText = formatDisplayTime(start, timezone);
-          new Notification(`${OFFSET_TITLES[offset]}: ${contest.name}`, {
-            body: `${contest.platform} · ${timeText}`,
-            icon: BRAND_LOGOS.icon192,
-            tag: `${contest.id}-${offset}`,
-          });
-
-          if (auth.user) {
-            void auth.appendCloudNotificationLog({
-              contestId: contest.id,
-              contestName: contest.name,
-              platform: contest.platform,
-              offsetKey: offset,
-              channel: "browser_notification",
-              status: "sent",
-              scheduledForIso: new Date(fireAt).toISOString(),
-            });
-          } else {
-            localPrefs.appendNotificationLog({
-              contestId: contest.id,
-              contestName: contest.name,
-              platform: contest.platform,
-              offsetKey: offset,
-              channel: "browser_notification",
-              status: "sent",
-              deliveredAtMs: Date.now(),
-            });
-          }
-        }, delay);
-        timerMapRef.current.set(timerKey, timer);
-        armedCount++;
-      }
-
-      return armedCount > 0;
-    },
-    [auth, clearTimersForContest, timezone]
-  );
-
   const scheduleNotification = useCallback(
     async (
       contest: Contest,
@@ -429,7 +346,6 @@ export function useClientPrefs() {
 
       const alreadyScheduled = notifScheduled.has(contest.id);
       if (alreadyScheduled && !overrideOffsets) {
-        clearTimersForContest(contest.id);
         if (auth.user) {
           await auth.deleteCloudReminder(contest.id);
         } else {
@@ -452,7 +368,7 @@ export function useClientPrefs() {
 
       if (typeof window === "undefined" || !("Notification" in window)) {
         onStatus?.(
-          "Reminder saved. Browser alerts unavailable here — enable Web Push (Home Screen app on iOS) or export .ics."
+          "Reminder saved. Browser alerts are unavailable here — in-app alerts fire while ContestBell is open, and .ics exports always work."
         );
         return;
       }
@@ -466,23 +382,25 @@ export function useClientPrefs() {
         }
       }
 
-      if (perm !== "granted") {
+      if (perm === "denied") {
         onStatus?.(
-          "Reminder saved to your schedule. Allow browser alerts or enable Web Push for background notifications."
+          "Reminder saved. Notifications are blocked in your browser settings — in-app alerts still work while open, and .ics exports always work."
         );
         return;
       }
 
-      armTimersForContest(contest, chosenOffsets);
+      if (perm !== "granted") {
+        onStatus?.(
+          "Reminder saved. Alerts only fire while ContestBell is open; export .ics or Calendar for offline alerts."
+        );
+        return;
+      }
+
+      onStatus?.(
+        "Reminder set. Alerts fire while ContestBell is open; Calendar/.ics exports always work."
+      );
     },
-    [
-      armTimersForContest,
-      auth,
-      clearTimersForContest,
-      defaultOffsets,
-      notifScheduled,
-      timezone,
-    ]
+    [auth, defaultOffsets, notifScheduled, timezone]
   );
 
   const toggleContestOffset = useCallback(
@@ -502,7 +420,6 @@ export function useClientPrefs() {
         : [...current, offset];
 
       if (next.length === 0) {
-        clearTimersForContest(contest.id);
         if (auth.user) {
           await auth.deleteCloudReminder(contest.id);
         } else {
@@ -518,10 +435,8 @@ export function useClientPrefs() {
         localPrefs.setReminderOffsets(contest.id, next);
         notifyUiPrefs();
       }
-
-      armTimersForContest(contest, next);
     },
-    [armTimersForContest, auth, clearTimersForContest, getContestOffsets, timezone]
+    [auth, getContestOffsets, timezone]
   );
 
   const localPrevStatusJson = useSyncExternalStore(

@@ -438,7 +438,10 @@ export const localPrefs: PrefsAdapter = {
       window.localStorage.removeItem(KEYS.muted);
       window.localStorage.removeItem(KEYS.notifLog);
       window.localStorage.removeItem(KEYS.prevContestStatus);
+      window.localStorage.removeItem("cb-inapp-alerts");
+      window.localStorage.removeItem("cb-fired-reminders");
       notifyPrefsChange();
+      window.dispatchEvent(new Event("cb-notif-inbox-change"));
     } catch {}
   },
 };

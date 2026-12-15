@@ -33,11 +33,13 @@ import { applyThemeWithTransition, useClientPrefs } from "@/lib/use-contests";
 import { getZoneAbbr } from "@/lib/utils";
 import BrandLogo from "./BrandLogo";
 import CommandPalette from "./CommandPalette";
+import NotificationBellDropdown from "./NotificationBellDropdown";
 import TzPicker from "./TzPicker";
 
 interface AppShellProps {
   children: ReactNode;
   strikeSeq?: number;
+  onBellStrike?: () => void;
   liveCount?: number;
   availablePlatforms?: string[];
   onRefresh?: () => void;
@@ -60,6 +62,7 @@ const SIDEBAR_ITEMS = [
 export default function AppShell({
   children,
   strikeSeq = 0,
+  onBellStrike,
   liveCount = 0,
   availablePlatforms = ALL_PLATFORMS,
   onRefresh,
@@ -266,22 +269,7 @@ export default function AppShell({
                 {soundOn ? <Volume2 size={14} /> : <VolumeX size={14} />}
               </button>
 
-              <Link
-                href="/reminders"
-                prefetch={false}
-                className="btn-icon relative"
-                aria-label="My reminders"
-                title="My reminders"
-              >
-                <Bell size={14} />
-                {mounted && notifScheduled.size > 0 && (
-                  <span
-                    className="absolute -top-1 -right-1 w-2 h-2 rounded-full"
-                    style={{ background: "var(--brand-amber)" }}
-                    aria-hidden="true"
-                  />
-                )}
-              </Link>
+              <NotificationBellDropdown onBellStrike={onBellStrike} />
 
               {onRefresh && (
                 <button
