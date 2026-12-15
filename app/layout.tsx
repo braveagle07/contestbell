@@ -60,7 +60,7 @@ const themeInitScript = `
       ? storedTheme
       : (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
     var storedPalette = localStorage.getItem('cb-palette');
-    var palette = (storedPalette === 'forest' || storedPalette === 'violet' || storedPalette === 'copper')
+    var palette = (storedPalette === 'forest' || storedPalette === 'violet' || storedPalette === 'copper' || storedPalette === 'arctic' || storedPalette === 'graphite')
       ? storedPalette
       : 'copper';
     document.documentElement.setAttribute('data-theme', theme);

@@ -60,6 +60,32 @@ const PALETTE_OPTIONS: {
       text: "#F5F3FF",
     },
   },
+  {
+    id: "arctic",
+    name: "Arctic Cyan",
+    description: "Deep icy navy surfaces with crisp cyan highlights and amber accents.",
+    preview: {
+      bg: "#0A1018",
+      surface: "#111A26",
+      primary: "#4CC9F0",
+      primaryInk: "#0A1018",
+      bell: "#FFC145",
+      text: "#E8F1F8",
+    },
+  },
+  {
+    id: "graphite",
+    name: "Graphite Amber",
+    description: "Neutral monochrome charcoal paired directly with warm ContestBell amber.",
+    preview: {
+      bg: "#0F0F10",
+      surface: "#181819",
+      primary: "#FFC145",
+      primaryInk: "#0F0F10",
+      bell: "#FFC145",
+      text: "#F2F2F3",
+    },
+  },
 ];
 
 export default function SettingsPage() {
@@ -93,7 +119,7 @@ export default function SettingsPage() {
           subtitle="Saved automatically in this browser, and synced to your Google account when signed in."
           ariaLabel="Color palette"
         >
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 items-stretch">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 items-stretch">
             {PALETTE_OPTIONS.map((opt) => {
               const active = mounted && palette === opt.id;
               return (

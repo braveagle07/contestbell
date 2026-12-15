@@ -41,7 +41,7 @@ export const DEFAULT_REMINDER_OFFSETS: readonly ReminderLeadOffset[] = [
   "at_start",
 ];
 
-export type PaletteId = "violet" | "forest" | "copper";
+export type PaletteId = "violet" | "forest" | "copper" | "arctic" | "graphite";
 export type ThemeId = "dark" | "light";
 export const DEFAULT_PALETTE: PaletteId = "copper";
 
@@ -340,7 +340,14 @@ export const localPrefs: PrefsAdapter = {
     if (typeof window === "undefined") return DEFAULT_PALETTE;
     try {
       const p = window.localStorage.getItem(KEYS.palette);
-      if (p === "violet" || p === "forest" || p === "copper") return p;
+      if (
+        p === "violet" ||
+        p === "forest" ||
+        p === "copper" ||
+        p === "arctic" ||
+        p === "graphite"
+      )
+        return p;
     } catch {}
     return DEFAULT_PALETTE;
   },

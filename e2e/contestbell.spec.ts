@@ -1134,10 +1134,10 @@ test.describe("ContestBell production E2E", () => {
     await mCtx.close();
   });
 
-  test("1B palettes (copper, violet & forest) pass axe AA contrast in light & dark, desktop & mobile screenshots", async ({
+  test("1B palettes (copper, violet, forest, arctic & graphite) pass axe AA contrast in light & dark", async ({
     browser,
   }) => {
-    for (const palette of ["copper", "violet", "forest"] as const) {
+    for (const palette of ["copper", "violet", "forest", "arctic", "graphite"] as const) {
       for (const theme of ["dark", "light"] as const) {
         const context = await browser.newContext({
           viewport: { width: 1440, height: 900 },
@@ -1338,11 +1338,12 @@ test.describe("ContestBell production E2E", () => {
     await page.goto("/reminders", { waitUntil: "networkidle" });
     await expect(page.locator("h1:visible")).toContainText("My Reminders");
     await expect(page.getByLabel("Default reminders")).toContainText("24 hours before");
-    await expect(page.getByLabel("Browser and phone notifications")).toContainText("Background alerts — Coming soon");
+    await expect(page.getByLabel("Browser and phone notifications")).toContainText("Background alerts (tab closed) — Coming soon");
     await page.getByText("Using iPhone/iPad?").click();
     await expect(page.getByLabel("Browser and phone notifications")).toContainText("Add to Home Screen");
     await expect(page.getByLabel("Scheduled contests")).toContainText("Codeforces Round 999");
-    await expect(page.getByLabel("Notification delivery log")).toContainText("No reminders delivered yet.");
+    await expect(page.getByLabel("Notification delivery log")).toContainText("Codeforces Round 999");
+    await expect(page.getByLabel("Notification delivery log")).toContainText("sent");
     // Zero dev jargon visible
     const remText = await page.locator("body").innerText();
     expect(remText).not.toContain("VAPID");
@@ -1429,6 +1430,7 @@ test.describe("ContestBell production E2E", () => {
     const mDiag = attachDiagnostics(mPage);
     await mPage.goto("/reminders", { waitUntil: "networkidle" });
     await expect(mPage.locator("h1:visible")).toContainText("My Reminders");
+    await expect(mPage.getByLabel("Notification delivery log")).toContainText("No reminders delivered yet.");
     await mPage.screenshot({ path: path.join(SCREENS_DIR, "run2-reminders-light-390.png") });
     await assertCleanPage(mPage, mDiag);
 
@@ -1437,5 +1439,237 @@ test.describe("ContestBell production E2E", () => {
     await expect(mPage.locator("h1:visible")).toContainText("Privacy Policy");
     await assertCleanPage(mPage, mDiag);
     await mobileCtx.close();
+  });
+
+  test("Mega Pass: mocked-clock reminders, bell dropdown, test notification, /profile redesign & /api/health", async ({
+    browser,
+  }) => {
+    // 1. Mocked-clock in-tab notification + header bell dropdown + /api/health + /profile screenshots
+    const ctx = await browser.newContext({
+      viewport: { width: 1440, height: 900 },
+      timezoneId: "Asia/Kolkata",
+    });
+    const page = await ctx.newPage();
+    await page.clock.install({ time: BASE_NOW });
+
+    const contestStartMs = BASE_NOW + 20 * 60 * 1000; // starts in 20m -> 15m lead triggers in 5m
+    const notifFixtures = [
+      ...buildDefaultFixtures().filter((c) => c.id !== "Codeforces:2293"),
+      {
+        id: "Codeforces:2293",
+        platform: "Codeforces",
+        name: "Codeforces Round 999 (Div. 2)",
+        url: "https://codeforces.com/contest/2293",
+        startMs: contestStartMs,
+        endMs: contestStartMs + 7200_000,
+        startTime: new Date(contestStartMs).toISOString(),
+        endTime: new Date(contestStartMs + 7200_000).toISOString(),
+        durationSec: 7200,
+        status: "upcoming" as const,
+        kind: "rated" as const,
+        confidence: "confirmed" as const,
+        source: "official" as const,
+      },
+    ];
+
+    await page.addInitScript(() => {
+      window.localStorage.setItem("cb-theme", "dark");
+      window.localStorage.setItem("cb-palette", "copper");
+      window.localStorage.setItem("cb-tz-2", "Asia/Kolkata");
+      window.localStorage.setItem(
+        "cb-reminders",
+        JSON.stringify(["Codeforces:2293", "Codeforces:2291", "LeetCode:est-532"])
+      );
+      window.localStorage.setItem(
+        "cb-reminder-offsets",
+        JSON.stringify({
+          "Codeforces:2293": ["15m"],
+          "Codeforces:2291": ["15m"],
+          "LeetCode:est-532": ["15m"],
+        })
+      );
+      window.localStorage.setItem("cb-muted-contests", JSON.stringify(["Codeforces:2291"]));
+
+      const calls: { title: string; body: string }[] = [];
+      (window as unknown as { __notifCalls: typeof calls }).__notifCalls = calls;
+      class FakeNotification {
+        static permission: NotificationPermission = "granted";
+        static async requestPermission(): Promise<NotificationPermission> {
+          return "granted";
+        }
+        constructor(title: string, opts?: NotificationOptions) {
+          calls.push({ title, body: opts?.body ?? "" });
+        }
+      }
+      Object.defineProperty(window, "Notification", {
+        value: FakeNotification,
+        configurable: true,
+      });
+    });
+
+    await mockApi(page, () => ({
+      contests: notifFixtures,
+      serverTime: BASE_NOW,
+      cachedAt: new Date(BASE_NOW).toISOString(),
+      status: { primary: "ok", supplemental: "error" },
+      sourceHealth: {
+        primary: { status: "ok", lastSuccessAt: new Date(BASE_NOW).toISOString(), contestCount: 3 },
+        supplemental: {
+          status: "stale",
+          lastSuccessAt: new Date(BASE_NOW - 12 * 60_000).toISOString(),
+          contestCount: 5,
+        },
+      },
+    }));
+
+    const diag = attachDiagnostics(page);
+    await page.goto("/", { waitUntil: "networkidle" });
+
+    // Stale source label is visible in StatusBar
+    await expect(page.getByLabel("Data status")).toContainText("Showing saved data");
+
+    // /api/health endpoint check (never exposes provider names or secrets)
+    const healthRes = await page.request.get("/api/health");
+    const healthText = await healthRes.text();
+    expect(healthText.toLowerCase()).not.toContain("clist");
+    const healthJson = JSON.parse(healthText) as {
+      status: string;
+      sources: { primary: unknown; supplemental: unknown };
+      totalContests: number;
+      checkedAt: string;
+    };
+    expect(["ok", "degraded", "failing"]).toContain(healthJson.status);
+    expect(healthJson.sources).toHaveProperty("primary");
+    expect(healthJson.sources).toHaveProperty("supplemental");
+    expect(typeof healthJson.totalContests).toBe("number");
+    expect(typeof healthJson.checkedAt).toBe("string");
+
+    // Advance 5m 10s -> crosses the 15m boundary for Codeforces:2293 ONLY (skips muted 2291 and EST. 532)
+    await page.clock.fastForward(5 * 60_000 + 10_000);
+    await page.clock.runFor(1500);
+
+    await expect
+      .poll(() =>
+        page.evaluate(() => (window as unknown as { __notifCalls: { title: string; body: string }[] }).__notifCalls.length)
+      )
+      .toBe(1);
+
+    const firedCalls = await page.evaluate(
+      () => (window as unknown as { __notifCalls: { title: string; body: string }[] }).__notifCalls
+    );
+    expect(firedCalls[0].title).toContain("Codeforces Round 999");
+    expect(firedCalls[0].body).toContain("IST");
+
+    // Advancing another 20s must NOT duplicate the same contest+offset
+    await page.clock.fastForward(20_000);
+    await page.clock.runFor(1500);
+    const afterCount = await page.evaluate(
+      () => (window as unknown as { __notifCalls: unknown[] }).__notifCalls.length
+    );
+    expect(afterCount).toBe(1);
+
+    // Header unread dot & dropdown + Mark all read
+    await expect(page.getByTestId("header-bell-dot")).toHaveAttribute("data-unread", "true");
+    await page.getByRole("button", { name: /Notifications \(1 unread\)/i }).click();
+    const dropdown = page.getByRole("dialog", { name: "Notifications dropdown" });
+    await expect(dropdown).toContainText("Codeforces Round 999");
+    await expect(dropdown).toContainText("Alerts fire while open");
+    await dropdown.getByRole("button", { name: /Mark all read/i }).click();
+    await expect(page.getByTestId("header-bell-dot")).toHaveAttribute("data-unread", "false");
+    await page.keyboard.press("Escape");
+
+    // Test notification button on /reminders (permission granted)
+    await page.goto("/reminders", { waitUntil: "networkidle" });
+    await page.getByRole("button", { name: /Send test notification/i }).click();
+    await expect(page.getByLabel("Browser and phone notifications")).toContainText(
+      "Test notification sent"
+    );
+
+    // Redesigned /profile page with active reminder activity + dark screenshot
+    await page.goto("/profile", { waitUntil: "networkidle" });
+    await expect(page.getByLabel("Workspace storage summary")).toContainText("Active reminders");
+    await expect(page.getByLabel("Your recent activity")).toContainText("Codeforces Round 999");
+    await expect(page.getByLabel("Danger zone")).toBeVisible();
+    await page.screenshot({ path: path.join(SCREENS_DIR, "profile-dark-1440.png") });
+    await assertCleanPage(page, diag);
+    await ctx.close();
+
+    // 2. Denied notification permission on /reminders + light/empty /profile screenshots (desktop & mobile 390px)
+    const deniedCtx = await browser.newContext({
+      viewport: { width: 1440, height: 900 },
+      timezoneId: "Asia/Kolkata",
+    });
+    const dPage = await deniedCtx.newPage();
+    await dPage.clock.install({ time: BASE_NOW });
+    await dPage.addInitScript(() => {
+      window.localStorage.setItem("cb-theme", "light");
+      window.localStorage.setItem("cb-palette", "copper");
+      window.localStorage.setItem("cb-tz-2", "Asia/Kolkata");
+      class DeniedNotification {
+        static permission: NotificationPermission = "denied";
+        static async requestPermission(): Promise<NotificationPermission> {
+          return "denied";
+        }
+      }
+      Object.defineProperty(window, "Notification", {
+        value: DeniedNotification,
+        configurable: true,
+      });
+    });
+    await mockApi(dPage, () => ({
+      contests: buildDefaultFixtures(),
+      serverTime: BASE_NOW,
+      cachedAt: new Date(BASE_NOW).toISOString(),
+      status: { primary: "ok", supplemental: "ok" },
+    }));
+    const dDiag = attachDiagnostics(dPage);
+
+    await dPage.goto("/reminders", { waitUntil: "networkidle" });
+    await dPage.getByRole("button", { name: /Send test notification/i }).click();
+    await expect(dPage.getByLabel("Browser and phone notifications")).toContainText(
+      "Notifications are blocked in your browser settings."
+    );
+
+    await dPage.goto("/profile", { waitUntil: "networkidle" });
+    await expect(dPage.getByLabel("Your recent activity")).toContainText(
+      "Star a contest or set a reminder to see it here"
+    );
+    await dPage.screenshot({ path: path.join(SCREENS_DIR, "profile-light-1440.png") });
+    await assertCleanPage(dPage, dDiag);
+
+    await dPage.goto("/settings", { waitUntil: "networkidle" });
+    await expect(dPage.getByLabel("Color palette")).toContainText("Arctic Cyan");
+    await expect(dPage.getByLabel("Color palette")).toContainText("Graphite Amber");
+    await dPage.screenshot({ path: path.join(SCREENS_DIR, "settings-palettes-light-1440.png") });
+    await deniedCtx.close();
+
+    // 3. Mobile 390px dark & light screenshots for /profile and /reminders
+    for (const theme of ["dark", "light"] as const) {
+      const mCtx = await browser.newContext({
+        viewport: { width: 390, height: 844 },
+        timezoneId: "Asia/Kolkata",
+      });
+      const mPage = await mCtx.newPage();
+      await mPage.clock.install({ time: BASE_NOW });
+      await mPage.addInitScript(
+        ({ t }) => {
+          window.localStorage.setItem("cb-theme", t);
+          window.localStorage.setItem("cb-palette", "copper");
+          window.localStorage.setItem("cb-tz-2", "Asia/Kolkata");
+        },
+        { t: theme }
+      );
+      await mockApi(mPage, () => ({
+        contests: buildDefaultFixtures(),
+        serverTime: BASE_NOW,
+        cachedAt: new Date(BASE_NOW).toISOString(),
+        status: { primary: "ok", supplemental: "ok" },
+      }));
+      const mDiag = attachDiagnostics(mPage);
+      await mPage.goto("/profile", { waitUntil: "networkidle" });
+      await mPage.screenshot({ path: path.join(SCREENS_DIR, `profile-${theme}-390.png`) });
+      await assertCleanPage(mPage, mDiag);
+      await mCtx.close();
+    }
   });
 });

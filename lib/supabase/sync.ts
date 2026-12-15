@@ -198,7 +198,11 @@ export async function loadCloudUserSnapshot(
     avatarUrl: row?.avatar_url ?? basic.avatarUrl,
     timezone: row?.timezone ?? "Asia/Kolkata",
     palette:
-      row?.palette === "forest" || row?.palette === "violet" || row?.palette === "copper"
+      row?.palette === "forest" ||
+      row?.palette === "violet" ||
+      row?.palette === "copper" ||
+      row?.palette === "arctic" ||
+      row?.palette === "graphite"
         ? (row.palette as PaletteId)
         : DEFAULT_PALETTE,
     theme: row?.theme === "light" ? "light" : "dark",
