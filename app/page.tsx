@@ -21,13 +21,10 @@ import {
 import { Contest, ContestSection } from "@/app/types";
 import {
   categorizeContest,
-  countdownToTabTitle,
   downloadICS,
   formatDisplayTime,
   formatDuration,
   getDateStringInTz,
-  restoreFavicon,
-  setRedDotFavicon,
 } from "@/lib/utils";
 import { rankHeroContests } from "@/lib/priority";
 import { computeTension } from "@/lib/motion";
@@ -137,7 +134,7 @@ export default function HomePage() {
       return () => clearTimeout(t);
     }
 
-    if (soundOn) {
+    if (auth.user && soundOn) {
       for (const c of data.contests) {
         if (mutedSet.has(c.id) || !canNotifyContest(c)) continue;
         const diff = c.startMs - nowMs;
@@ -169,43 +166,7 @@ export default function HomePage() {
         }
       }
     }
-  }, [data, nowMs, soundOn, mutedSet, addToast]);
-
-  // Tab title + favicon countdown
-  useEffect(() => {
-    if (!data || nowMs === null) return;
-
-    const upcoming = data.contests
-      .filter((c) => {
-        const diff = c.startMs - nowMs;
-        return diff > 0 && diff < 24 * 3600 * 1000;
-      })
-      .sort((a, b) => a.startMs - b.startMs);
-
-    if (upcoming.length === 0) {
-      document.title = "ContestBell — Never Miss a Contest";
-      restoreFavicon();
-      return;
-    }
-
-    const next = upcoming[0];
-    const diff = next.startMs - nowMs;
-    const cdStr = countdownToTabTitle(diff);
-    document.title = `(${cdStr}) ContestBell`;
-
-    if (diff < 15 * 60 * 1000) {
-      setRedDotFavicon();
-    } else {
-      restoreFavicon();
-    }
-  }, [data, nowMs]);
-
-  useEffect(() => {
-    return () => {
-      document.title = "ContestBell — Never Miss a Contest";
-      restoreFavicon();
-    };
-  }, []);
+  }, [auth.user, data, nowMs, soundOn, mutedSet, addToast]);
 
   const handleScheduleNotif = useCallback(
     (contest: Contest) => {

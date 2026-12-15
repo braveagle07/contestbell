@@ -121,6 +121,8 @@ export interface PrefsAdapter {
   setPalette(palette: PaletteId): void;
   getTheme(): ThemeId;
   setTheme(theme: ThemeId): void;
+  getShowCountdownInTitle(): boolean;
+  setShowCountdownInTitle(enabled: boolean): void;
   getNotificationLog(): LocalDeliveryLogEntry[];
   appendNotificationLog(entry: Omit<LocalDeliveryLogEntry, "id">): LocalDeliveryLogEntry[];
   getPrevContestStatuses(): Record<string, PrevContestStatusItem>;
@@ -141,6 +143,7 @@ const KEYS = {
   timezone: "cb-tz-2",
   palette: "cb-palette",
   theme: "cb-theme",
+  showCountdownInTitle: "cb-show-countdown-title",
   notifLog: "cb-notif-log",
   prevContestStatus: "cb-prev-contest-status",
 } as const;
@@ -379,6 +382,21 @@ export const localPrefs: PrefsAdapter = {
     } catch {}
   },
 
+  getShowCountdownInTitle(): boolean {
+    if (typeof window === "undefined") return true;
+    try {
+      const raw = window.localStorage.getItem(KEYS.showCountdownInTitle);
+      if (raw === "false" || raw === JSON.stringify(false)) return false;
+      return true;
+    } catch {
+      return true;
+    }
+  },
+
+  setShowCountdownInTitle(enabled: boolean): void {
+    writeJson(KEYS.showCountdownInTitle, Boolean(enabled));
+  },
+
   getNotificationLog(): LocalDeliveryLogEntry[] {
     const list = readJson<unknown>(KEYS.notifLog, []);
     if (!Array.isArray(list)) return [];
@@ -447,6 +465,7 @@ export const localPrefs: PrefsAdapter = {
       window.localStorage.removeItem(KEYS.prevContestStatus);
       window.localStorage.removeItem("cb-inapp-alerts");
       window.localStorage.removeItem("cb-fired-reminders");
+      window.localStorage.removeItem("cb-push-endpoint");
       notifyPrefsChange();
       window.dispatchEvent(new Event("cb-notif-inbox-change"));
     } catch {}

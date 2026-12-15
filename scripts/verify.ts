@@ -4,6 +4,7 @@
  * CI (`npm run verify:ci` / `--ci`): lint -> tsc -> test:unit -> build -> test:e2e (100% deterministic, zero secrets/network)
  */
 import { spawnSync } from "node:child_process";
+import fs from "node:fs";
 import path from "node:path";
 
 interface Step {
@@ -32,25 +33,19 @@ function nodeBin(...segments: string[]): string {
   return path.join(process.cwd(), "node_modules", ...segments);
 }
 
+const UNIT_TEST_FILES = fs
+  .readdirSync(path.join(process.cwd(), "tests"))
+  .filter((f) => f.endsWith(".test.ts"))
+  .sort()
+  .map((f) => `tests/${f}`);
+
 const CI_STEPS: Step[] = [
   { name: "lint", scriptPath: nodeBin("eslint", "bin", "eslint.js"), args: [] },
   { name: "tsc", scriptPath: nodeBin("typescript", "bin", "tsc"), args: ["--noEmit"] },
   {
     name: "test:unit",
     scriptPath: nodeBin("tsx", "dist", "cli.mjs"),
-    args: [
-      "--test",
-      "tests/estimates.test.ts",
-      "tests/formatting.test.ts",
-      "tests/motion-and-slug.test.ts",
-      "tests/notifications.test.ts",
-      "tests/previous-contests.test.ts",
-      "tests/priority.test.ts",
-      "tests/reliability.test.ts",
-      "tests/dispatch-reminders.test.ts",
-      "tests/rls-and-reminders.test.ts",
-      "tests/timeline.test.ts",
-    ],
+    args: ["--test", ...UNIT_TEST_FILES],
   },
   // Ensure prebuild asset validation runs before `next build`
   { name: "check:logos", scriptPath: nodeBin("tsx", "dist", "cli.mjs"), args: ["scripts/check-logos.ts"] },

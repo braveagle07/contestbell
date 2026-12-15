@@ -11,6 +11,7 @@ import {
 } from "react";
 import type { User } from "@supabase/supabase-js";
 import type { Contest } from "@/app/types";
+import { performSignOutSequence, unsubscribeBrowserFromWebPush } from "@/lib/push";
 import { getSupabaseBrowserClient, isSupabaseConfigured } from "@/lib/supabase/client";
 import {
   type CloudNotificationLogRecord,
@@ -220,11 +221,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const signOut = useCallback(async () => {
     setAuthError(null);
     const supabase = getSupabaseBrowserClient();
-    if (supabase) {
-      await supabase.auth.signOut();
-    }
-    resetCloudState();
-    localPrefs.clearAccountSessionState();
+    await performSignOutSequence({
+      stopInTabEngine: resetCloudState,
+      unsubscribePush: () => unsubscribeBrowserFromWebPush({ onlyIfEndpoint: true }),
+      supabaseSignOut: async () => {
+        if (supabase) await supabase.auth.signOut();
+      },
+      clearLocalState: () => {
+        localPrefs.clearAccountSessionState();
+      },
+    });
   }, [resetCloudState]);
 
   const deleteAccountData = useCallback(async (): Promise<{ ok: boolean; error?: string }> => {

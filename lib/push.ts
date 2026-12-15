@@ -1,5 +1,7 @@
 "use client";
 
+export const PUSH_ENDPOINT_STORAGE_KEY = "cb-push-endpoint";
+
 export interface PushSupportInfo {
   supported: boolean;
   vapidConfigured: boolean;
@@ -157,31 +159,86 @@ export async function subscribeBrowserToWebPush(): Promise<
     };
   }
 
+  try {
+    window.localStorage.setItem(PUSH_ENDPOINT_STORAGE_KEY, subscription.endpoint);
+  } catch {}
+
   return { ok: true, subscription, isIosStandalone: info.isIos && info.isStandalone };
 }
 
-export async function unsubscribeBrowserFromWebPush(): Promise<void> {
+export async function unsubscribeBrowserFromWebPush(options?: {
+  onlyIfEndpoint?: boolean;
+  fetchImpl?: typeof fetch;
+  swContainer?: Pick<ServiceWorkerContainer, "getRegistration"> | null;
+  storage?: Pick<Storage, "getItem" | "removeItem"> | null;
+}): Promise<{ unsubscribed: boolean; endpoint?: string }> {
   let endpoint: string | undefined;
-  if (
-    typeof window !== "undefined" &&
-    "serviceWorker" in navigator &&
-    "PushManager" in window
-  ) {
+  const sw =
+    options?.swContainer !== undefined
+      ? options.swContainer
+      : typeof window !== "undefined" && "serviceWorker" in navigator && "PushManager" in window
+        ? navigator.serviceWorker
+        : null;
+  const storage =
+    options?.storage !== undefined
+      ? options.storage
+      : typeof window !== "undefined"
+        ? window.localStorage
+        : null;
+  const fetchImpl = options?.fetchImpl ?? fetch;
+
+  if (sw) {
     try {
-      const reg = await navigator.serviceWorker.getRegistration("/");
-      const sub = await reg?.pushManager.getSubscription();
+      const reg = await Promise.race([
+        sw.getRegistration("/"),
+        new Promise<undefined>((resolve) => setTimeout(() => resolve(undefined), 1500)),
+      ]);
+      const sub = await reg?.pushManager?.getSubscription();
       if (sub) {
         endpoint = sub.endpoint;
         await sub.unsubscribe().catch(() => false);
       }
     } catch {
-      // Ignore browser unsubscribe errors and still remove server subscription row
+      // Ignore browser unsubscribe errors and fall back to stored endpoint / server cleanup
     }
   }
 
-  await fetch("/api/push/subscribe", {
+  if (!endpoint && storage) {
+    try {
+      const saved = storage.getItem(PUSH_ENDPOINT_STORAGE_KEY);
+      if (saved && saved.trim()) endpoint = saved.trim();
+    } catch {}
+  }
+
+  if (storage) {
+    try {
+      storage.removeItem(PUSH_ENDPOINT_STORAGE_KEY);
+    } catch {}
+  }
+
+  if (options?.onlyIfEndpoint && !endpoint) {
+    return { unsubscribed: false };
+  }
+
+  await fetchImpl("/api/push/subscribe", {
     method: "DELETE",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(endpoint ? { endpoint } : {}),
   }).catch(() => null);
+
+  return { unsubscribed: true, endpoint };
+}
+
+export async function performSignOutSequence(steps: {
+  stopInTabEngine: () => void;
+  unsubscribePush: () => Promise<unknown>;
+  supabaseSignOut: () => Promise<unknown>;
+  clearLocalState: () => void;
+}): Promise<void> {
+  // Stop in-tab notifications and live countdown UI immediately
+  steps.stopInTabEngine();
+  // Delete this device's push_subscriptions row BEFORE signing out so session cookies stay valid
+  await steps.unsubscribePush().catch(() => null);
+  await steps.supabaseSignOut().catch(() => null);
+  steps.clearLocalState();
 }

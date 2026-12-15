@@ -1,9 +1,11 @@
 "use client";
 
-import { useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { usePathname } from "next/navigation";
 import { m, AnimatePresence } from "motion/react";
-import { Bell, BellOff, Check, SlidersHorizontal } from "lucide-react";
+import { Bell, BellOff, Check, LogIn, SlidersHorizontal } from "lucide-react";
 import type { Contest } from "@/app/types";
+import { useAuth } from "@/lib/supabase/auth-context";
 import {
   FEATURE_MULTI_REMINDERS,
   PREFS_CHANGE_EVENT,
@@ -44,7 +46,30 @@ export default function ReminderControl({
   variant = "button",
   className = "",
 }: ReminderControlProps) {
+  const auth = useAuth();
+  const pathname = usePathname() || "/";
+  const isSignedIn = Boolean(auth.user);
   const [expanded, setExpanded] = useState(false);
+  const [signInOpen, setSignInOpen] = useState(false);
+  const signInWrapRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!signInOpen) return;
+    const onDown = (e: MouseEvent) => {
+      if (signInWrapRef.current && !signInWrapRef.current.contains(e.target as Node)) {
+        setSignInOpen(false);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setSignInOpen(false);
+    };
+    window.addEventListener("mousedown", onDown);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("mousedown", onDown);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [signInOpen]);
 
   const offsetsJson = useSyncExternalStore(
     subscribeOffsets,
@@ -80,6 +105,78 @@ export default function ReminderControl({
         <BellOff size={13} aria-hidden="true" />
         <span>EST. no alerts</span>
       </button>
+    );
+  }
+
+  // Signed-out users see a friendly sign-in prompt instead of requesting permission or scheduling alerts
+  if (!isSignedIn) {
+    return (
+      <div
+        ref={signInWrapRef}
+        className={`relative inline-flex ${className}`}
+        onClick={(e) => e.stopPropagation()}
+      >
+        {variant === "icon" ? (
+          <button
+            type="button"
+            className="btn-icon"
+            onClick={(e) => {
+              e.stopPropagation();
+              setSignInOpen((v) => !v);
+            }}
+            aria-expanded={signInOpen}
+            aria-haspopup="dialog"
+            aria-label={`Remind me for ${contest.name}`}
+            title="Sign in with Google to get reminders"
+          >
+            <BellOff size={13} />
+          </button>
+        ) : (
+          <button
+            type="button"
+            className="btn-ghost"
+            onClick={(e) => {
+              e.stopPropagation();
+              setSignInOpen((v) => !v);
+            }}
+            aria-expanded={signInOpen}
+            aria-haspopup="dialog"
+            aria-label={`Remind me for ${contest.name}`}
+            title="Sign in with Google to get reminders"
+          >
+            <BellOff size={13} aria-hidden="true" />
+            <span>Remind me</span>
+          </button>
+        )}
+
+        {signInOpen && (
+          <div
+            role="dialog"
+            aria-label={`Sign in required for ${contest.name} reminders`}
+            className="row-overflow-menu !w-64 max-w-[calc(100vw-32px)] !p-3 space-y-2.5 z-50"
+            style={variant === "icon" ? { right: 0 } : { left: 0 }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <p className="text-xs font-semibold" style={{ color: "var(--text-primary)" }}>
+              Sign in with Google to get reminders
+            </p>
+            <p className="text-[11px] leading-relaxed" style={{ color: "var(--text-secondary)" }}>
+              Calendar and .ics exports work without signing in.
+            </p>
+            <button
+              type="button"
+              className="btn-primary !text-xs w-full justify-center"
+              onClick={() => {
+                setSignInOpen(false);
+                void auth.signInWithGoogle(pathname);
+              }}
+            >
+              <LogIn size={12} aria-hidden="true" />
+              <span>Sign in with Google</span>
+            </button>
+          </div>
+        )}
+      </div>
     );
   }
 

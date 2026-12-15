@@ -25,7 +25,7 @@ export async function generateMetadata({
     const contest = snapshot ? findContestBySlug(snapshot.contests, slug) : null;
     if (!contest) {
       return {
-        title: "Contest Details — ContestBell",
+        title: "Contest Details · ContestBell",
         description: "Live countdown, timezone conversion, and calendar export on ContestBell.",
       };
     }
@@ -33,16 +33,16 @@ export async function generateMetadata({
     const startIst = formatDisplayTime(contest.startMs, "Asia/Kolkata");
     const dur = formatDuration(contest.durationSec);
     return {
-      title: `${contest.name} (${contest.platform}) — ContestBell`,
+      title: `${contest.name} · ContestBell`,
       description: `${contest.platform} · Starts ${startIst} · Duration ${dur}. Track live countdowns and schedule clashes on ContestBell.`,
       openGraph: {
-        title: `${contest.name} — ContestBell`,
+        title: `${contest.name} · ContestBell`,
         description: `${contest.platform} · Starts ${startIst} · Duration ${dur}`,
       },
     };
   } catch {
     return {
-      title: "Contest Details — ContestBell",
+      title: "Contest Details · ContestBell",
       description: "Competitive programming contest countdowns and schedule tracker.",
     };
   }

@@ -61,6 +61,7 @@ export default function RemindersPage() {
   const [permState, setPermState] = useState<NotificationPermission | "unsupported" | "unknown">("unknown");
 
   useEffect(() => {
+    if (!auth.user) return;
     let active = true;
     void hasActivePushSubscription().then((subActive) => {
       if (active) setHasLocalPushSub(subActive);
@@ -68,7 +69,9 @@ export default function RemindersPage() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [auth.user]);
+
+  const effectiveHasLocalPushSub = Boolean(auth.user) && hasLocalPushSub;
 
   const resolvedPerm =
     permState !== "unknown"
@@ -79,6 +82,7 @@ export default function RemindersPage() {
 
   const handleSendTestNotification = async () => {
     setTestNotifMsg(null);
+    if (!auth.user) return;
     const res = await sendTestBrowserNotification(timezone);
     setPermState(res.permission);
     setTestNotifMsg(res.message);
@@ -154,7 +158,7 @@ export default function RemindersPage() {
         ? "blocked"
         : !auth.user
           ? "signed_out"
-          : hasLocalPushSub || auth.pushEndpointCount > 0
+          : effectiveHasLocalPushSub || auth.pushEndpointCount > 0
             ? "on"
             : "off";
 
@@ -169,6 +173,8 @@ export default function RemindersPage() {
             ? "Not configured"
             : "Off";
 
+  const isSignedIn = Boolean(auth.user);
+
   return (
     <AppShell
       availablePlatforms={availablePlatforms}
@@ -178,11 +184,64 @@ export default function RemindersPage() {
     >
       <PageHeader
         title="My Reminders"
-        description="Reminders notify only while ContestBell is open in a browser tab. Estimated contests never notify; Calendar and .ics exports always work."
+        description="Sign in to get reminders. In-tab alerts work while ContestBell is open; turn on Background alerts to be notified even when the tab is closed. Calendar and .ics exports work for everyone."
       />
 
-      {/* Two columns on desktop (~65% left / ~35% right), single column on mobile */}
-      <div className="grid grid-cols-1 lg:grid-cols-[1.85fr_1fr] gap-6 items-start">
+      {!mounted ? null : !isSignedIn ? (
+        <div className="max-w-2xl space-y-6">
+          <section
+            className="detail-stat-card space-y-4"
+            aria-label="Sign in to get reminders"
+          >
+            <div className="flex items-start gap-3">
+              <div
+                className="w-10 h-10 rounded-lg flex items-center justify-center flex-shrink-0 border"
+                style={{
+                  background: "var(--accent-glow)",
+                  borderColor: "var(--border-accent)",
+                  color: "var(--accent-text)",
+                }}
+              >
+                <Bell size={18} aria-hidden="true" />
+              </div>
+              <div className="space-y-1.5">
+                <h2 className="h2">Sign in with Google to get reminders</h2>
+                <p className="text-xs sm:text-sm leading-relaxed" style={{ color: "var(--text-secondary)" }}>
+                  Save scheduled reminders per contest, choose alert lead times (24h, 1h, 15m, or at start),
+                  and enable in-tab or background alerts across devices.
+                </p>
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-3">
+              <button
+                type="button"
+                className="btn-primary"
+                onClick={() => void auth.signInWithGoogle("/reminders")}
+              >
+                <LogIn size={14} aria-hidden="true" />
+                <span>Sign in with Google</span>
+              </button>
+              <Link href="/" className="btn-ghost">
+                Browse contests
+              </Link>
+            </div>
+          </section>
+
+          <section
+            className="detail-stat-card space-y-2"
+            aria-label="Calendar and .ics exports"
+          >
+            <h2 className="h2">Calendar and .ics exports work without an account</h2>
+            <p className="text-xs leading-relaxed" style={{ color: "var(--text-muted)" }}>
+              You can still add any contest to Google Calendar or download a standard .ics calendar file
+              with built-in alarms directly from the dashboard, contest rows, and contest detail pages.
+            </p>
+          </section>
+        </div>
+      ) : (
+        <>
+          {/* Two columns on desktop (~65% left / ~35% right), single column on mobile */}
+          <div className="grid grid-cols-1 lg:grid-cols-[1.85fr_1fr] gap-6 items-start">
         {/* LEFT COLUMN: Scheduled contests */}
         <section aria-label="Scheduled contests">
           <div className="flex items-center justify-between gap-2 mb-4">
@@ -577,6 +636,8 @@ export default function RemindersPage() {
           </div>
         )}
       </Section>
+        </>
+      )}
     </AppShell>
   );
 }

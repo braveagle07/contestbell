@@ -98,6 +98,8 @@ export default function SettingsPage() {
     setPalette,
     soundOn,
     toggleSound,
+    showCountdownInTitle,
+    setShowCountdownInTitle,
   } = useClientPrefs();
 
   return (
@@ -255,6 +257,24 @@ export default function SettingsPage() {
               >
                 {soundOn ? <Volume2 size={13} /> : <VolumeX size={13} />}
                 <span>{soundOn ? "On" : "Off"}</span>
+              </button>
+            </div>
+
+            <div className="detail-stat-card flex items-center justify-between gap-4">
+              <div>
+                <span className="detail-stat-label">Show countdown in tab title</span>
+                <p className="text-xs" style={{ color: "var(--text-muted)" }}>
+                  When signed in, show a countdown in the browser tab for your next reminded contest within 24 hours.
+                </p>
+              </div>
+              <button
+                type="button"
+                className={`chip ${showCountdownInTitle ? "active" : ""}`}
+                aria-pressed={mounted ? showCountdownInTitle : true}
+                aria-label="Show countdown in tab title"
+                onClick={() => setShowCountdownInTitle(!showCountdownInTitle)}
+              >
+                <span>{mounted && !showCountdownInTitle ? "Off" : "On"}</span>
               </button>
             </div>
           </div>

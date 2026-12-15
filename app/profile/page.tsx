@@ -79,6 +79,9 @@ export default function ProfilePage() {
     [mounted]
   );
   const notificationSummary = useMemo(() => {
+    if (!isSignedIn) {
+      return "Sign in with Google to get reminders";
+    }
     const permText =
       browserPerm === "granted"
         ? "Allowed"
@@ -91,7 +94,7 @@ export default function ProfilePage() {
       ? "Background push available"
       : "In-tab only";
     return `${permText} · ${pushText}`;
-  }, [browserPerm, pushSupport.vapidConfigured]);
+  }, [isSignedIn, browserPerm, pushSupport.vapidConfigured]);
 
   const recentActivity = useMemo(() => {
     if (!mounted) return [];

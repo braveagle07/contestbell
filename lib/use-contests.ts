@@ -7,7 +7,6 @@ import { calibrateServerClock, useNow } from "@/lib/now";
 import {
   DEFAULT_PALETTE,
   DEFAULT_REMINDER_OFFSETS,
-  type LocalDeliveryLogEntry,
   PREFS_CHANGE_EVENT,
   type PaletteId,
   type PrevContestStatusItem,
@@ -203,17 +202,10 @@ export function useClientPrefs() {
     [auth]
   );
 
-  const remindersJson = useSyncExternalStore(
-    subscribeClientPrefs,
-    () => JSON.stringify(localPrefs.getReminders()),
-    () => "[]"
-  );
   const notifScheduled = useMemo(() => {
-    if (isSignedIn) {
-      return new Set(auth.cloudReminders.filter((r) => !r.muted).map((r) => r.contestId));
-    }
-    return new Set(JSON.parse(remindersJson) as string[]);
-  }, [isSignedIn, auth.cloudReminders, remindersJson]);
+    if (!isSignedIn) return new Set<string>();
+    return new Set(auth.cloudReminders.filter((r) => !r.muted).map((r) => r.contestId));
+  }, [isSignedIn, auth.cloudReminders]);
 
   const defaultOffsetsJson = useSyncExternalStore(
     subscribeClientPrefs,
@@ -240,11 +232,9 @@ export function useClientPrefs() {
 
   const getContestOffsets = useCallback(
     (contestId: string): ReminderLeadOffset[] => {
-      if (isSignedIn) {
-        const found = auth.cloudReminders.find((r) => r.contestId === contestId);
-        return found ? found.offsets : [];
-      }
-      return localPrefs.getReminderOffsets(contestId);
+      if (!isSignedIn) return [];
+      const found = auth.cloudReminders.find((r) => r.contestId === contestId);
+      return found ? found.offsets : [];
     },
     [isSignedIn, auth.cloudReminders]
   );
@@ -269,27 +259,30 @@ export function useClientPrefs() {
     [mutedJson]
   );
 
-  const localLogJson = useSyncExternalStore(
-    subscribeClientPrefs,
-    () => JSON.stringify(localPrefs.getNotificationLog()),
-    () => "[]"
-  );
   const notificationLog: UnifiedNotificationLogItem[] = useMemo(() => {
-    if (isSignedIn) {
-      return auth.notificationLog.map((l) => ({
-        id: l.id,
-        contestId: l.contestId,
-        contestName: l.contestName ?? l.contestId,
-        platform: l.platform ?? "Contest",
-        offsetKey: l.offsetKey,
-        channel: l.channel,
-        status: l.status,
-        deliveredAtMs: Date.parse(l.deliveredAt) || 0,
-        errorMessage: l.errorMessage,
-      }));
-    }
-    return JSON.parse(localLogJson) as LocalDeliveryLogEntry[];
-  }, [isSignedIn, auth.notificationLog, localLogJson]);
+    if (!isSignedIn) return [];
+    return auth.notificationLog.map((l) => ({
+      id: l.id,
+      contestId: l.contestId,
+      contestName: l.contestName ?? l.contestId,
+      platform: l.platform ?? "Contest",
+      offsetKey: l.offsetKey,
+      channel: l.channel,
+      status: l.status,
+      deliveredAtMs: Date.parse(l.deliveredAt) || 0,
+      errorMessage: l.errorMessage,
+    }));
+  }, [isSignedIn, auth.notificationLog]);
+
+  const showCountdownInTitle = useSyncExternalStore<boolean>(
+    subscribeClientPrefs,
+    () => localPrefs.getShowCountdownInTitle(),
+    () => true
+  );
+  const setShowCountdownInTitle = useCallback((enabled: boolean) => {
+    localPrefs.setShowCountdownInTitle(enabled);
+    notifyUiPrefs();
+  }, []);
 
   const soundRaw = useSyncExternalStore(
     subscribeClientPrefs,
@@ -339,6 +332,11 @@ export function useClientPrefs() {
       onBellStrike?: () => void,
       overrideOffsets?: ReminderLeadOffset[]
     ) => {
+      if (!auth.user) {
+        onStatus?.("Sign in with Google to get reminders.");
+        return;
+      }
+
       if (!canNotifyContest(contest)) {
         onStatus?.("Estimated contests never trigger notifications until confirmed.");
         return;
@@ -346,24 +344,14 @@ export function useClientPrefs() {
 
       const alreadyScheduled = notifScheduled.has(contest.id);
       if (alreadyScheduled && !overrideOffsets) {
-        if (auth.user) {
-          await auth.deleteCloudReminder(contest.id);
-        } else {
-          localPrefs.removeReminder(contest.id);
-          notifyUiPrefs();
-        }
+        await auth.deleteCloudReminder(contest.id);
         return;
       }
 
       const chosenOffsets =
         overrideOffsets && overrideOffsets.length > 0 ? overrideOffsets : defaultOffsets;
 
-      if (auth.user) {
-        await auth.upsertCloudReminder(contest, chosenOffsets, timezone);
-      } else {
-        localPrefs.setReminderOffsets(contest.id, chosenOffsets);
-        notifyUiPrefs();
-      }
+      await auth.upsertCloudReminder(contest, chosenOffsets, timezone);
       onBellStrike?.();
 
       if (typeof window === "undefined" || !("Notification" in window)) {
@@ -409,6 +397,10 @@ export function useClientPrefs() {
       offset: ReminderLeadOffset,
       onStatus?: (msg: string) => void
     ) => {
+      if (!auth.user) {
+        onStatus?.("Sign in with Google to get reminders.");
+        return;
+      }
       if (!canNotifyContest(contest)) {
         onStatus?.("Estimated contests never trigger notifications until confirmed.");
         return;
@@ -420,21 +412,11 @@ export function useClientPrefs() {
         : [...current, offset];
 
       if (next.length === 0) {
-        if (auth.user) {
-          await auth.deleteCloudReminder(contest.id);
-        } else {
-          localPrefs.removeReminder(contest.id);
-          notifyUiPrefs();
-        }
+        await auth.deleteCloudReminder(contest.id);
         return;
       }
 
-      if (auth.user) {
-        await auth.upsertCloudReminder(contest, next, timezone);
-      } else {
-        localPrefs.setReminderOffsets(contest.id, next);
-        notifyUiPrefs();
-      }
+      await auth.upsertCloudReminder(contest, next, timezone);
     },
     [auth, getContestOffsets, timezone]
   );
@@ -484,6 +466,8 @@ export function useClientPrefs() {
     mutedSet,
     soundOn,
     toggleSound,
+    showCountdownInTitle,
+    setShowCountdownInTitle,
     toggleFavorite,
     toggleMute,
     notificationLog,

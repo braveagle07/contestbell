@@ -2,7 +2,8 @@
 
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
-import { Bell, CheckCheck, Clock, ExternalLink, X } from "lucide-react";
+import { usePathname } from "next/navigation";
+import { Bell, CheckCheck, Clock, ExternalLink, LogIn, X } from "lucide-react";
 import type { Contest } from "@/app/types";
 import { contestToSlug } from "@/lib/contest-slug";
 import {
@@ -47,6 +48,8 @@ export default function NotificationBellDropdown({ onBellStrike }: NotificationB
     notificationLog,
   } = useClientPrefs();
   const auth = useAuth();
+  const pathname = usePathname() || "/";
+  const isSignedIn = Boolean(auth.user);
 
   const [open, setOpen] = useState(false);
   const [liveBanner, setLiveBanner] = useState<InAppNotificationItem | null>(null);
@@ -63,8 +66,12 @@ export default function NotificationBellDropdown({ onBellStrike }: NotificationB
     [alertsJson]
   );
 
-  // Continuous in-tab reminder evaluation aligned to the shared useNow() ticker
+  // Continuous in-tab reminder evaluation aligned to the shared useNow() ticker (signed-in only)
   useEffect(() => {
+    if (!auth.user) {
+      firedSessionRef.current.clear();
+      return;
+    }
     if (!mounted || nowMs === null || activeContests.length === 0) return;
 
     const alreadyFiredKeys = loadFiredReminderKeys();
@@ -129,19 +136,6 @@ export default function NotificationBellDropdown({ onBellStrike }: NotificationB
             status: "sent",
             scheduledForIso: new Date(item.fireAtMs).toISOString(),
           });
-        } else {
-          // Record into local log as well without re-triggering timers
-          import("@/lib/prefs").then(({ localPrefs }) => {
-            localPrefs.appendNotificationLog({
-              contestId: item.contest.id,
-              contestName: item.contest.name,
-              platform: item.contest.platform,
-              offsetKey: item.offsetKey,
-              channel: "in_app",
-              status: "sent",
-              deliveredAtMs: nowMs,
-            });
-          });
         }
       }
     }, 0);
@@ -181,15 +175,17 @@ export default function NotificationBellDropdown({ onBellStrike }: NotificationB
 
   const upcomingReminders = useMemo<Contest[]>(
     () =>
-      activeContests
-        .filter((c) => notifScheduled.has(c.id))
-        .sort((a, b) => a.startMs - b.startMs)
-        .slice(0, 6),
-    [activeContests, notifScheduled]
+      isSignedIn
+        ? activeContests
+            .filter((c) => notifScheduled.has(c.id))
+            .sort((a, b) => a.startMs - b.startMs)
+            .slice(0, 6)
+        : [],
+    [isSignedIn, activeContests, notifScheduled]
   );
 
-  const unreadCount = inAppAlerts.filter((a) => !a.read).length;
-  const hasUnreadOrActiveDot = mounted && (unreadCount > 0 || notifScheduled.size > 0);
+  const unreadCount = isSignedIn ? inAppAlerts.filter((a) => !a.read).length : 0;
+  const hasUnreadOrActiveDot = isSignedIn && mounted && (unreadCount > 0 || notifScheduled.size > 0);
 
   return (
     <>
@@ -267,7 +263,28 @@ export default function NotificationBellDropdown({ onBellStrike }: NotificationB
               )}
             </div>
 
-            <div className="max-h-[380px] overflow-y-auto divide-y" style={{ borderColor: "var(--border)" }}>
+            {!isSignedIn ? (
+              <div className="p-4 space-y-3">
+                <p className="text-sm font-semibold" style={{ color: "var(--text-primary)" }}>
+                  Sign in with Google to get reminders
+                </p>
+                <p className="text-xs leading-relaxed" style={{ color: "var(--text-secondary)" }}>
+                  Get in-tab and background alerts before your contests start. Calendar and .ics exports work without signing in.
+                </p>
+                <button
+                  type="button"
+                  className="btn-primary !text-xs w-full justify-center"
+                  onClick={() => {
+                    setOpen(false);
+                    void auth.signInWithGoogle(pathname);
+                  }}
+                >
+                  <LogIn size={13} aria-hidden="true" />
+                  <span>Sign in with Google</span>
+                </button>
+              </div>
+            ) : (
+              <div className="max-h-[380px] overflow-y-auto divide-y" style={{ borderColor: "var(--border)" }}>
               {/* Recent fired alerts */}
               <div className="p-3">
                 <p className="text-xs font-semibold mb-2" style={{ color: "var(--text-muted)" }}>
@@ -374,7 +391,8 @@ export default function NotificationBellDropdown({ onBellStrike }: NotificationB
                   </ul>
                 )}
               </div>
-            </div>
+              </div>
+            )}
 
             <div
               className="px-4 py-2.5 border-t flex items-center justify-between gap-2"
@@ -397,7 +415,7 @@ export default function NotificationBellDropdown({ onBellStrike }: NotificationB
       </div>
 
       {/* In-tab toast popup when a scheduled reminder triggers */}
-      {liveBanner && (
+      {isSignedIn && liveBanner && (
         <div
           className="toast-container"
           role="status"

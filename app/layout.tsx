@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import type { Metadata, Viewport } from "next";
 import "@fontsource/sora/400.css";
 import "@fontsource/sora/500.css";
@@ -10,12 +11,13 @@ import "@fontsource/jetbrains-mono/600.css";
 import "./globals.css";
 import MotionProvider from "@/components/MotionProvider";
 import ServiceWorkerRegistrar from "@/components/ServiceWorkerRegistrar";
+import TabTitleController from "@/components/TabTitleController";
 import { AuthProvider } from "@/lib/supabase/auth-context";
 import { getSiteUrl } from "@/lib/site-url";
 
 export const metadata: Metadata = {
   metadataBase: new URL(getSiteUrl()),
-  title: "ContestBell — Never Miss a Contest",
+  title: "ContestBell",
   description:
     "Track upcoming competitive programming contests from Codeforces, LeetCode, CodeChef, AtCoder and more. Live countdowns, calendar reminders, zero excuses.",
   keywords: [
@@ -35,7 +37,7 @@ export const metadata: Metadata = {
     title: "ContestBell",
   },
   openGraph: {
-    title: "ContestBell — Never Miss a Contest",
+    title: "ContestBell",
     description:
       "Every major coding contest, one place. Live countdowns. Calendar reminders. Zero excuses.",
     type: "website",
@@ -88,6 +90,9 @@ export default function RootLayout({
         <MotionProvider>
           <AuthProvider>
             <ServiceWorkerRegistrar />
+            <Suspense fallback={null}>
+              <TabTitleController />
+            </Suspense>
             {children}
           </AuthProvider>
         </MotionProvider>

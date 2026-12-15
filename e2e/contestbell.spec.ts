@@ -483,7 +483,7 @@ test.describe("ContestBell production E2E", () => {
     await expect(hero).toContainText("AtCoder Beginner Contest 488");
     await expect(hero).toContainText("Starts in 45 min");
 
-    // 3) Tier 2 (reminded) when no Tier 0 or Tier 1
+    // 3) Pre-login local cb-reminders must NOT activate for signed-out users -> falls through to Tier 3 (rated <24h)
     await page.evaluate(() => {
       window.localStorage.setItem("cb-reminders", JSON.stringify(["CodeChef:START268"]));
     });
@@ -492,9 +492,9 @@ test.describe("ContestBell production E2E", () => {
     );
     await page.reload({ waitUntil: "networkidle" });
     await expect(hero).toContainText("Starters 268");
-    await expect(hero).toContainText("You set a reminder");
+    await expect(hero).toContainText("Rated · Starters");
 
-    // 4) Tier 3 (rated <24h) when no reminder
+    // 4) Removing cb-reminders continues showing Tier 3 cleanly
     await page.evaluate(() => {
       window.localStorage.removeItem("cb-reminders");
     });
@@ -788,6 +788,10 @@ test.describe("ContestBell production E2E", () => {
 
     await row.getByRole("button", { name: /Remind me/i }).click();
     await expect(page).toHaveURL(/\/$/);
+    const rowRemindDialog = row.getByRole("dialog", { name: /Sign in required/i });
+    await expect(rowRemindDialog).toContainText("Sign in with Google to get reminders");
+    await expect(rowRemindDialog.getByRole("button", { name: /Sign in with Google/i })).toBeVisible();
+    await page.keyboard.press("Escape");
 
     // Click row cell text (not buttons) -> navigates cleanly to /contests/ac-abc488 via stretched link
     const timeBox = await row.locator(".row-time").boundingBox();
@@ -795,6 +799,7 @@ test.describe("ContestBell production E2E", () => {
     await page.mouse.click(timeBox!.x + 12, timeBox!.y + 12);
     await expect(page).toHaveURL(/\/contests\/ac-abc488$/);
     await page.clock.runFor(500);
+    await expect(page).toHaveTitle("AtCoder Beginner Contest 488 · ContestBell");
     await expect(page.locator("h1:visible")).toContainText("AtCoder Beginner Contest 488");
     await expect(page.getByLabel("Schedule details")).toContainText("Your timezone");
     await expect(page.getByLabel("Schedule details")).toContainText("IST (Asia/Kolkata)");
@@ -1269,20 +1274,15 @@ test.describe("ContestBell production E2E", () => {
     await expect(longRow).not.toHaveClass(/state-live/);
     await expect(longRow).toContainText("Long-running");
 
-    // Trigger reminder on confirmed Hero contest & customize "Remind me before" chips
+    // Signed-out Hero: clicking Remind me opens sign-in prompt; Calendar and .ics remain directly usable
     const hero = page.locator("section[aria-label^='Featured contest:']");
     await hero.getByRole("button", { name: /Remind me for/i }).click();
-    await expect(hero.getByRole("button", { name: /Reminder scheduled for/i })).toBeVisible();
-    await hero.getByRole("button", { name: /Customize reminder/i }).click();
-
-    const offsetGroup = hero.getByRole("group", { name: "Remind me before options" });
-    await expect(offsetGroup.getByRole("button", { name: "24h before" })).toHaveAttribute("aria-pressed", "true");
-    await expect(offsetGroup.getByRole("button", { name: "1h before" })).toHaveAttribute("aria-pressed", "true");
-    await expect(offsetGroup.getByRole("button", { name: "15m before" })).toHaveAttribute("aria-pressed", "true");
-    await expect(offsetGroup.getByRole("button", { name: "At start" })).toHaveAttribute("aria-pressed", "true");
-
-    await offsetGroup.getByRole("button", { name: "15m before" }).click();
-    await expect(offsetGroup.getByRole("button", { name: "15m before" })).toHaveAttribute("aria-pressed", "false");
+    const heroRemindDialog = hero.getByRole("dialog", { name: /Sign in required/i });
+    await expect(heroRemindDialog).toContainText("Sign in with Google to get reminders");
+    await expect(heroRemindDialog.getByRole("button", { name: /Sign in with Google/i })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(hero.getByRole("button", { name: /Add to Google Calendar/i })).toBeEnabled();
+    await expect(hero.getByRole("button", { name: /Download \.ics/i })).toBeEnabled();
 
     // Date-synced CalendarMiniMonth + Timeline (7d / 24h / 30d + non-today date selection)
     const calendar = page.getByLabel("Calendar mini-month");
@@ -1334,39 +1334,20 @@ test.describe("ContestBell production E2E", () => {
     await page.screenshot({ path: path.join(SCREENS_DIR, "focus-practice-codechef.png") });
     await page.keyboard.press("Escape");
 
-    // Redesigned /reminders page checks (2-col desktop, chosen times tags, Coming soon, iPhone disclosure, 1-line delivery log)
+    // Signed-out /reminders page checks: exact header copy, sign-in prompt, no test button, Calendar/.ics note
     await page.goto("/reminders", { waitUntil: "networkidle" });
+    await expect(page).toHaveTitle("My Reminders · ContestBell");
     await expect(page.locator("h1:visible")).toContainText("My Reminders");
-    await expect(page.getByLabel("Default reminders")).toContainText("24 hours before");
-    const pushCard = page.getByLabel("Browser and phone notifications");
-    const pushConfiguredAttr = await pushCard.getAttribute("data-push-configured");
-    expect(["true", "false"]).toContain(pushConfiguredAttr);
-    if (pushConfiguredAttr === "false") {
-      await expect(pushCard).toContainText("Not configured");
-    } else {
-      const notifPerm = await page.evaluate(() =>
-        typeof Notification !== "undefined" ? Notification.permission : "unsupported"
-      );
-      if (notifPerm === "denied") {
-        await expect(pushCard).toContainText("Blocked");
-        await expect(pushCard).toContainText(
-          "Blocked — allow notifications for this site in your browser settings, then reload."
-        );
-      } else {
-        await expect(
-          pushCard.getByRole("button", { name: /Sign in with Google to enable/i })
-        ).toBeVisible();
-      }
-    }
-    await expect(pushCard).toContainText(
-      "Works when your browser is running, even with ContestBell closed. iPhone: add to Home Screen first."
+    await expect(page.locator("body")).toContainText(
+      "Sign in to get reminders. In-tab alerts work while ContestBell is open; turn on Background alerts to be notified even when the tab is closed. Calendar and .ics exports work for everyone."
     );
-    await page.getByText("Using iPhone/iPad?").click();
-    await expect(pushCard).toContainText("Add to Home Screen");
-    await expect(pushCard).toContainText("Safari");
-    await expect(page.getByLabel("Scheduled contests")).toContainText("Codeforces Round 999");
-    await expect(page.getByLabel("Notification delivery log")).toContainText("Codeforces Round 999");
-    await expect(page.getByLabel("Notification delivery log")).toContainText("sent");
+    const remSignInCard = page.getByLabel("Sign in to get reminders");
+    await expect(remSignInCard).toContainText("Sign in with Google to get reminders");
+    await expect(remSignInCard.getByRole("button", { name: /Sign in with Google/i })).toBeVisible();
+    await expect(page.getByRole("button", { name: /Send test notification/i })).toHaveCount(0);
+    await expect(page.getByLabel("Calendar and .ics exports")).toContainText(
+      "Calendar and .ics exports work without an account"
+    );
     // Zero dev jargon or "coming soon" visible
     const remText = await page.locator("body").innerText();
     expect(remText).not.toContain("VAPID");
@@ -1482,7 +1463,13 @@ test.describe("ContestBell production E2E", () => {
     const mDiag = attachDiagnostics(mPage);
     await mPage.goto("/reminders", { waitUntil: "networkidle" });
     await expect(mPage.locator("h1:visible")).toContainText("My Reminders");
-    await expect(mPage.getByLabel("Notification delivery log")).toContainText("No reminders delivered yet.");
+    await expect(mPage.getByLabel("Sign in to get reminders")).toContainText(
+      "Sign in with Google to get reminders"
+    );
+    await expect(
+      mPage.getByLabel("Sign in to get reminders").getByRole("button", { name: /Sign in with Google/i })
+    ).toBeVisible();
+    await expect(mPage.getByRole("button", { name: /Send test notification/i })).toHaveCount(0);
     await mPage.screenshot({ path: path.join(SCREENS_DIR, "run2-reminders-light-390.png") });
     await assertCleanPage(mPage, mDiag);
 
@@ -1544,9 +1531,11 @@ test.describe("ContestBell production E2E", () => {
 
       const calls: { title: string; body: string }[] = [];
       (window as unknown as { __notifCalls: typeof calls }).__notifCalls = calls;
+      (window as unknown as { __permRequests: number }).__permRequests = 0;
       class FakeNotification {
-        static permission: NotificationPermission = "granted";
+        static permission: NotificationPermission = "default";
         static async requestPermission(): Promise<NotificationPermission> {
+          (window as unknown as { __permRequests: number }).__permRequests += 1;
           return "granted";
         }
         constructor(title: string, opts?: NotificationOptions) {
@@ -1597,72 +1586,96 @@ test.describe("ContestBell production E2E", () => {
     expect(typeof healthJson.totalContests).toBe("number");
     expect(typeof healthJson.checkedAt).toBe("string");
 
-    // Advance 5m 10s -> crosses the 15m boundary for Codeforces:2293 ONLY (skips muted 2291 and EST. 532)
+    // Signed-out dashboard keeps static "ContestBell" title even when pre-login cb-reminders exist within 24h
+    await expect(page).toHaveTitle("ContestBell");
+
+    // Advance 5m 10s across 15m boundary -> signed-out engine MUST NOT fire or call requestPermission
     simulatedServerNow += 5 * 60_000 + 10_000;
     await page.clock.fastForward(5 * 60_000 + 10_000);
     await page.clock.runFor(1500);
 
-    await expect
-      .poll(() =>
-        page.evaluate(() => (window as unknown as { __notifCalls: { title: string; body: string }[] }).__notifCalls.length)
-      )
-      .toBe(1);
-
-    const firedCalls = await page.evaluate(
-      () => (window as unknown as { __notifCalls: { title: string; body: string }[] }).__notifCalls
-    );
-    expect(firedCalls[0].title).toContain("Codeforces Round 999");
-    expect(firedCalls[0].body).toContain("IST");
-
-    // Advancing another 20s must NOT duplicate the same contest+offset
     simulatedServerNow += 20_000;
     await page.clock.fastForward(20_000);
     await page.clock.runFor(1500);
-    const afterCount = await page.evaluate(
-      () => (window as unknown as { __notifCalls: unknown[] }).__notifCalls.length
-    );
-    expect(afterCount).toBe(1);
 
-    // Header unread dot & dropdown + Mark all read
-    await expect(page.getByTestId("header-bell-dot")).toHaveAttribute("data-unread", "true");
-    await page.getByRole("button", { name: /Notifications \(1 unread\)/i }).click();
+    const signedOutStats = await page.evaluate(() => ({
+      notifCalls: (window as unknown as { __notifCalls: unknown[] }).__notifCalls.length,
+      permRequests: (window as unknown as { __permRequests: number }).__permRequests,
+    }));
+    expect(signedOutStats.notifCalls).toBe(0);
+    expect(signedOutStats.permRequests).toBe(0);
+
+    // Header bell has NO unread dot and opens the friendly sign-in prompt
+    await expect(page.getByTestId("header-bell-dot")).toHaveCount(0);
+    await page.getByRole("button", { name: /Notifications and reminders/i }).click();
     const dropdown = page.getByRole("dialog", { name: "Notifications dropdown" });
-    await expect(dropdown).toContainText("Codeforces Round 999");
-    await expect(dropdown).toContainText("Alerts fire while open");
-    await dropdown.getByRole("button", { name: /Mark all read/i }).click();
-    await expect(page.getByTestId("header-bell-dot")).toHaveAttribute("data-unread", "false");
+    await expect(dropdown).toContainText("Sign in with Google to get reminders");
+    await expect(dropdown.getByRole("button", { name: /Sign in with Google/i })).toBeVisible();
     await page.keyboard.press("Escape");
 
-    // Test notification button on /reminders (permission granted)
+    // /reminders when signed out: shows sign-in prompt, never triggers requestPermission
     await page.goto("/reminders", { waitUntil: "networkidle" });
-    await page.getByRole("button", { name: /Send test notification/i }).click();
-    await expect(page.getByLabel("Browser and phone notifications")).toContainText(
-      "Test notification sent"
+    await expect(page).toHaveTitle("My Reminders · ContestBell");
+    await expect(page.getByLabel("Sign in to get reminders")).toContainText(
+      "Sign in with Google to get reminders"
     );
+    await expect(page.getByRole("button", { name: /Send test notification/i })).toHaveCount(0);
 
-    // Redesigned /profile page with active reminder activity + dark screenshot
+    const permAfterReminders = await page.evaluate(
+      () => (window as unknown as { __permRequests: number }).__permRequests
+    );
+    expect(permAfterReminders).toBe(0);
+
+    // /calendar static title check
+    await page.goto("/calendar", { waitUntil: "networkidle" });
+    await expect(page).toHaveTitle("Calendar · ContestBell");
+
+    // /settings static title + "Show countdown in tab title" toggle default ON + persistence
+    await page.goto("/settings", { waitUntil: "networkidle" });
+    await expect(page).toHaveTitle("Settings · ContestBell");
+    const tabTitleToggle = page.getByRole("button", { name: "Show countdown in tab title" });
+    await expect(tabTitleToggle).toHaveAttribute("aria-pressed", "true");
+    await tabTitleToggle.click();
+    await expect(tabTitleToggle).toHaveAttribute("aria-pressed", "false");
+    await page.reload({ waitUntil: "networkidle" });
+    await expect(
+      page.getByRole("button", { name: "Show countdown in tab title" })
+    ).toHaveAttribute("aria-pressed", "false");
+    await page.getByRole("button", { name: "Show countdown in tab title" }).click();
+    await expect(
+      page.getByRole("button", { name: "Show countdown in tab title" })
+    ).toHaveAttribute("aria-pressed", "true");
+
+    // Redesigned /profile page: static title, signed-out summary, dark screenshot
     await page.goto("/profile", { waitUntil: "networkidle" });
-    await expect(page.getByLabel("Workspace storage summary")).toContainText("Active reminders");
-    await expect(page.getByLabel("Your recent activity")).toContainText("Codeforces Round 999");
+    await expect(page).toHaveTitle("Profile · ContestBell");
+    await expect(page.getByLabel("Workspace storage summary")).toContainText(
+      "Sign in with Google to get reminders"
+    );
+    await expect(page.getByLabel("Your recent activity")).toContainText(
+      "Star a contest or set a reminder to see it here"
+    );
     await expect(page.getByLabel("Danger zone")).toBeVisible();
     await page.screenshot({ path: path.join(SCREENS_DIR, "profile-dark-1440.png") });
     await assertCleanPage(page, diag);
     await ctx.close();
 
-    // 2. Denied notification permission on /reminders + light/empty /profile screenshots (desktop & mobile 390px)
-    const deniedCtx = await browser.newContext({
+    // 2. Light /profile & /settings palette screenshots (without triggering Notification permission when signed out)
+    const lightCtx = await browser.newContext({
       viewport: { width: 1440, height: 900 },
       timezoneId: "Asia/Kolkata",
     });
-    const dPage = await deniedCtx.newPage();
+    const dPage = await lightCtx.newPage();
     await dPage.clock.install({ time: BASE_NOW });
     await dPage.addInitScript(() => {
       window.localStorage.setItem("cb-theme", "light");
       window.localStorage.setItem("cb-palette", "copper");
       window.localStorage.setItem("cb-tz-2", "Asia/Kolkata");
+      (window as unknown as { __permRequests: number }).__permRequests = 0;
       class DeniedNotification {
         static permission: NotificationPermission = "denied";
         static async requestPermission(): Promise<NotificationPermission> {
+          (window as unknown as { __permRequests: number }).__permRequests += 1;
           return "denied";
         }
       }
@@ -1680,10 +1693,12 @@ test.describe("ContestBell production E2E", () => {
     const dDiag = attachDiagnostics(dPage);
 
     await dPage.goto("/reminders", { waitUntil: "networkidle" });
-    await dPage.getByRole("button", { name: /Send test notification/i }).click();
-    await expect(dPage.getByLabel("Browser and phone notifications")).toContainText(
-      "Notifications are blocked in your browser settings."
+    await expect(dPage.getByLabel("Sign in to get reminders")).toContainText(
+      "Sign in with Google to get reminders"
     );
+    expect(
+      await dPage.evaluate(() => (window as unknown as { __permRequests: number }).__permRequests)
+    ).toBe(0);
 
     await dPage.goto("/profile", { waitUntil: "networkidle" });
     await expect(dPage.getByLabel("Your recent activity")).toContainText(
@@ -1696,7 +1711,7 @@ test.describe("ContestBell production E2E", () => {
     await expect(dPage.getByLabel("Color palette")).toContainText("Arctic Cyan");
     await expect(dPage.getByLabel("Color palette")).toContainText("Graphite Amber");
     await dPage.screenshot({ path: path.join(SCREENS_DIR, "settings-palettes-light-1440.png") });
-    await deniedCtx.close();
+    await lightCtx.close();
 
     // 3. Mobile 390px dark & light screenshots for /profile and /reminders
     for (const theme of ["dark", "light"] as const) {
