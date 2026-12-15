@@ -1,4 +1,4 @@
-import { ApiResponse, Contest } from "@/app/types";
+import { ApiResponse, Contest, SourceHealthSnapshot, SourceHealthStatus } from "@/app/types";
 import {
   generateEstimatedContests,
   mergeAndDedupeContests,
@@ -8,6 +8,7 @@ import {
   RawCodeforcesContest,
   ScheduleSnapshotEntry,
 } from "@/lib/contests";
+import { fetchJsonWithRetry, type FetchJsonResult } from "@/lib/fetch-resilience";
 
 const UPSTREAM_MIN_INTERVAL_MS = 5 * 60 * 1000; // 5 minutes (10 req/min limit, never more often than every 5 min)
 const ERROR_RETRY_TTL_MS = 60 * 1000; // avoid poisoning cache for 5 min if no prior good data
@@ -29,6 +30,10 @@ interface CachedState {
   expiresAt: number;
   lastGoodPrimary: Contest[];
   lastGoodSupplemental: Contest[];
+  lastPrimarySuccessAt: number | null;
+  lastSupplementalSuccessAt: number | null;
+  primaryHealth: SourceHealthSnapshot;
+  supplementalHealth: SourceHealthSnapshot;
 }
 
 let cacheState: CachedState | null = null;
@@ -40,44 +45,34 @@ async function fetchCodeforces(): Promise<{
   contests: Contest[];
   status: "ok" | "error" | "no-data";
 }> {
-  try {
-    const res = await fetch("https://codeforces.com/api/contest.list", {
-      cache: "no-store",
-      signal: AbortSignal.timeout(10000),
-    });
+  const res = await fetchJsonWithRetry<{
+    status?: string;
+    result?: RawCodeforcesContest[];
+  }>("https://codeforces.com/api/contest.list", {
+    timeoutMs: 10_000,
+    backoffMs: 400,
+  });
 
-    if (!res.ok) return { contests: [], status: "error" };
-
-    const json = (await res.json()) as {
-      status?: string;
-      result?: RawCodeforcesContest[];
-    };
-    if (json.status !== "OK" || !Array.isArray(json.result)) {
-      return { contests: [], status: "error" };
-    }
-
-    const nowMs = Date.now();
-    const active = json.result.filter(
-      (c) => c.phase === "BEFORE" || c.phase === "CODING"
-    );
-    const contests = active.map((c) => normalizeCodeforcesContest(c, nowMs));
-
-    return { contests, status: contests.length > 0 ? "ok" : "no-data" };
-  } catch (err) {
-    console.error(
-      "[ContestBell] Primary source fetch failed:",
-      err instanceof Error ? err.message : "Unknown error"
-    );
+  if (!res.ok || res.data?.status !== "OK" || !Array.isArray(res.data.result)) {
     return { contests: [], status: "error" };
   }
+
+  const nowMs = Date.now();
+  const active = res.data.result.filter(
+    (c) => c.phase === "BEFORE" || c.phase === "CODING"
+  );
+  const contests = active.map((c) => normalizeCodeforcesContest(c, nowMs));
+
+  return { contests, status: contests.length > 0 ? "ok" : "no-data" };
 }
 
 async function fetchAggregator(): Promise<{
   contests: Contest[];
   status: "ok" | "error" | "unavailable";
+  usedCachedWithinInterval?: boolean;
 }> {
-  const username = process.env.CLIST_USERNAME;
-  const apiKey = process.env.CLIST_API_KEY;
+  const username = process.env.CLIST_USERNAME?.trim();
+  const apiKey = process.env.CLIST_API_KEY?.trim();
 
   if (!username || !apiKey) {
     return { contests: [], status: "unavailable" };
@@ -90,73 +85,69 @@ async function fetchAggregator(): Promise<{
     nowMs - lastAggregatorAttemptAt < UPSTREAM_MIN_INTERVAL_MS &&
     cacheState.lastGoodSupplemental.length > 0
   ) {
-    return { contests: cacheState.lastGoodSupplemental, status: "ok" };
+    return {
+      contests: cacheState.lastGoodSupplemental,
+      status: "ok",
+      usedCachedWithinInterval: true,
+    };
   }
   lastAggregatorAttemptAt = nowMs;
 
-  try {
-    const headers = {
-      Authorization: `ApiKey ${username}:${apiKey}`,
-    };
+  const headers = {
+    Authorization: `ApiKey ${username}:${apiKey}`,
+  };
 
-    const collected: RawAggregatorContest[] = [];
-    const params = new URLSearchParams({
-      resource__in: AGGREGATOR_RESOURCES.join(","),
-      upcoming: "true",
-      order_by: "start",
-      limit: "200",
-      format: "json",
-    });
+  const collected: RawAggregatorContest[] = [];
+  const params = new URLSearchParams({
+    resource__in: AGGREGATOR_RESOURCES.join(","),
+    upcoming: "true",
+    order_by: "start",
+    limit: "200",
+    format: "json",
+  });
 
-    let nextUrl: string | null = `https://clist.by/api/v4/contest/?${params}`;
-    let pages = 0;
+  interface AggregatorPageResponse {
+    meta?: { next?: string | null };
+    objects?: RawAggregatorContest[];
+  }
 
-    while (nextUrl && pages < 3) {
-      pages++;
-      const res = await fetch(nextUrl, {
+  let nextUrl: string | null = `https://clist.by/api/v4/contest/?${params}`;
+  let pages = 0;
+
+  while (nextUrl && pages < 3) {
+    pages++;
+    const res: FetchJsonResult<AggregatorPageResponse> =
+      await fetchJsonWithRetry<AggregatorPageResponse>(nextUrl, {
         headers,
-        cache: "no-store",
-        signal: AbortSignal.timeout(15000),
+        timeoutMs: 15_000,
+        backoffMs: 500,
       });
 
-      if (!res.ok) {
-        console.error(`[ContestBell] Supplemental source error: ${res.status}`);
-        return { contests: [], status: "error" };
-      }
-
-      const json = (await res.json()) as {
-        meta?: { next?: string | null };
-        objects?: RawAggregatorContest[];
-      };
-
-      const objects = Array.isArray(json.objects) ? json.objects : [];
-      collected.push(...objects);
-
-      // Clist sets meta.next even when fewer than `limit` rows are returned; stop if page wasn't full.
-      if (objects.length < 200 || !json.meta?.next) {
-        nextUrl = null;
-      } else {
-        nextUrl = json.meta.next.startsWith("http")
-          ? json.meta.next
-          : `https://clist.by${json.meta.next}`;
-      }
+    if (!res.ok || !res.data) {
+      return { contests: [], status: "error" };
     }
 
-    const contests: Contest[] = [];
-    const parseNow = Date.now();
-    for (const raw of collected) {
-      const normalized = normalizeAggregatorContest(raw, parseNow);
-      if (normalized) contests.push(normalized);
-    }
+    const objects = Array.isArray(res.data.objects) ? res.data.objects : [];
+    collected.push(...objects);
 
-    return { contests, status: "ok" };
-  } catch (err) {
-    console.error(
-      "[ContestBell] Supplemental source error:",
-      err instanceof Error ? err.message : "Unknown error"
-    );
-    return { contests: [], status: "error" };
+    // Supplemental source sets meta.next even when fewer than `limit` rows return; stop if page wasn't full.
+    if (objects.length < 200 || !res.data.meta?.next) {
+      nextUrl = null;
+    } else {
+      nextUrl = res.data.meta.next.startsWith("http")
+        ? res.data.meta.next
+        : `https://clist.by${res.data.meta.next}`;
+    }
   }
+
+  const contests: Contest[] = [];
+  const parseNow = Date.now();
+  for (const raw of collected) {
+    const normalized = normalizeAggregatorContest(raw, parseNow);
+    if (normalized) contests.push(normalized);
+  }
+
+  return { contests, status: "ok" };
 }
 
 export async function getContestsSnapshot(forceRefresh = false): Promise<ApiResponse> {
@@ -183,18 +174,57 @@ export async function getContestsSnapshot(forceRefresh = false): Promise<ApiResp
         fetchAggregator(),
       ]);
 
-      const primaryContests =
-        primaryResult.status === "error" && cacheState?.lastGoodPrimary.length
-          ? cacheState.lastGoodPrimary
-          : primaryResult.contests;
+      const fetchNowMs = Date.now();
+      const prevPrimaryBackup = cacheState?.lastGoodPrimary ?? [];
+      const prevSupplementalBackup = cacheState?.lastGoodSupplemental ?? [];
 
-      const supplementalContests =
-        supplementalResult.status === "error" && cacheState?.lastGoodSupplemental.length
-          ? cacheState.lastGoodSupplemental
-          : supplementalResult.contests;
+      const primaryServedSaved =
+        primaryResult.status === "error" && prevPrimaryBackup.length > 0;
+      const supplementalServedSaved =
+        (supplementalResult.status === "error" || supplementalResult.status === "unavailable") &&
+        prevSupplementalBackup.length > 0;
+
+      const primaryContests = primaryServedSaved ? prevPrimaryBackup : primaryResult.contests;
+      const supplementalContests = supplementalServedSaved
+        ? prevSupplementalBackup
+        : supplementalResult.contests;
+
+      const lastPrimarySuccessAt =
+        primaryResult.status === "ok" || primaryResult.status === "no-data"
+          ? fetchNowMs
+          : cacheState?.lastPrimarySuccessAt ?? null;
+
+      const lastSupplementalSuccessAt =
+        supplementalResult.status === "ok" && !supplementalResult.usedCachedWithinInterval
+          ? fetchNowMs
+          : cacheState?.lastSupplementalSuccessAt ??
+            (supplementalResult.status === "ok" ? fetchNowMs : null);
+
+      const primaryHealth: SourceHealthSnapshot = {
+        status:
+          primaryResult.status === "ok" || primaryResult.status === "no-data"
+            ? "ok"
+            : primaryServedSaved
+              ? "stale"
+              : "failing",
+        lastSuccessAt: lastPrimarySuccessAt ? new Date(lastPrimarySuccessAt).toISOString() : null,
+        contestCount: primaryContests.length,
+      };
+
+      const supplementalHealth: SourceHealthSnapshot = {
+        status:
+          supplementalResult.status === "ok"
+            ? "ok"
+            : supplementalServedSaved
+              ? "stale"
+              : "failing",
+        lastSuccessAt: lastSupplementalSuccessAt
+          ? new Date(lastSupplementalSuccessAt).toISOString()
+          : null,
+        contestCount: supplementalContests.length,
+      };
 
       const confirmed: Contest[] = [...primaryContests, ...supplementalContests];
-      const fetchNowMs = Date.now();
       const estimated = generateEstimatedContests(confirmed, fetchNowMs);
       const merged = mergeAndDedupeContests(
         [...confirmed, ...estimated],
@@ -220,26 +250,37 @@ export async function getContestsSnapshot(forceRefresh = false): Promise<ApiResp
             primaryResult.status === "ok" || primaryResult.status === "no-data"
               ? primaryResult.status
               : "error",
-          supplemental: supplementalResult.status,
+          supplemental:
+            supplementalResult.status === "ok"
+              ? "ok"
+              : supplementalResult.status === "unavailable"
+                ? "unavailable"
+                : "error",
+        },
+        sourceHealth: {
+          primary: primaryHealth,
+          supplemental: supplementalHealth,
         },
       };
 
       const anyErrorWithoutBackup =
-        (primaryResult.status === "error" && !cacheState?.lastGoodPrimary.length) ||
-        (supplementalResult.status === "error" && !cacheState?.lastGoodSupplemental.length);
+        (primaryResult.status === "error" && !prevPrimaryBackup.length) ||
+        (supplementalResult.status === "error" && !prevSupplementalBackup.length);
 
       cacheState = {
         data: response,
         expiresAt:
           fetchNowMs + (anyErrorWithoutBackup ? ERROR_RETRY_TTL_MS : UPSTREAM_MIN_INTERVAL_MS),
         lastGoodPrimary:
-          primaryResult.status === "ok"
-            ? primaryResult.contests
-            : cacheState?.lastGoodPrimary ?? [],
+          primaryResult.status === "ok" ? primaryResult.contests : prevPrimaryBackup,
         lastGoodSupplemental:
           supplementalResult.status === "ok"
             ? supplementalResult.contests
-            : cacheState?.lastGoodSupplemental ?? [],
+            : prevSupplementalBackup,
+        lastPrimarySuccessAt,
+        lastSupplementalSuccessAt,
+        primaryHealth,
+        supplementalHealth,
       };
 
       return response;
@@ -249,4 +290,50 @@ export async function getContestsSnapshot(forceRefresh = false): Promise<ApiResp
   })();
 
   return inflightRequest;
+}
+
+export interface HealthEndpointPayload {
+  status: SourceHealthStatus | "degraded";
+  sources: {
+    primary: SourceHealthSnapshot;
+    supplemental: SourceHealthSnapshot;
+  };
+  totalContests: number;
+  checkedAt: string;
+}
+
+export async function getContestSourceHealth(
+  warmIfEmpty = true
+): Promise<HealthEndpointPayload> {
+  if (warmIfEmpty && !cacheState) {
+    await getContestsSnapshot();
+  }
+
+  const primary = cacheState?.primaryHealth ?? {
+    status: "failing" as const,
+    lastSuccessAt: null,
+    contestCount: 0,
+  };
+  const supplemental = cacheState?.supplementalHealth ?? {
+    status: "failing" as const,
+    lastSuccessAt: null,
+    contestCount: 0,
+  };
+
+  let overall: HealthEndpointPayload["status"] = "ok";
+  if (primary.status === "failing" && supplemental.status === "failing") {
+    overall = "failing";
+  } else if (primary.status !== "ok" || supplemental.status !== "ok") {
+    overall = "degraded";
+  }
+
+  return {
+    status: overall,
+    sources: {
+      primary,
+      supplemental,
+    },
+    totalContests: cacheState?.data.contests.length ?? 0,
+    checkedAt: new Date().toISOString(),
+  };
 }

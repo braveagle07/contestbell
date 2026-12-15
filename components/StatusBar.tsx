@@ -1,14 +1,35 @@
 "use client";
 
+import type { SourceHealthSnapshot } from "@/app/types";
 import { useNow } from "@/lib/now";
 
 interface StatusBarProps {
   primary: "ok" | "error" | "no-data";
   supplemental: "ok" | "error" | "unavailable";
   cachedAt: string;
+  sourceHealth?: {
+    primary: SourceHealthSnapshot;
+    supplemental: SourceHealthSnapshot;
+  };
 }
 
-export default function StatusBar({ primary, supplemental, cachedAt }: StatusBarProps) {
+function formatSavedAge(iso: string | null, nowMs: number | null): string {
+  if (!iso || nowMs === null) return "saved recently";
+  const ts = Date.parse(iso);
+  if (!Number.isFinite(ts)) return "saved recently";
+  const mins = Math.max(0, Math.floor((nowMs - ts) / 60_000));
+  if (mins === 0) return "just now";
+  if (mins < 60) return `${mins} min old`;
+  const hrs = Math.floor(mins / 60);
+  return `${hrs}h old`;
+}
+
+export default function StatusBar({
+  primary,
+  supplemental,
+  cachedAt,
+  sourceHealth,
+}: StatusBarProps) {
   const nowMs = useNow();
   const cachedMs = Date.parse(cachedAt);
 
@@ -19,7 +40,21 @@ export default function StatusBar({ primary, supplemental, cachedAt }: StatusBar
     else updatedText = `Updated ${minsAgo} min ago`;
   }
 
-  const hasPartialIssue = primary === "error" || supplemental === "error";
+  const staleEntries = [sourceHealth?.primary, sourceHealth?.supplemental].filter(
+    (s): s is SourceHealthSnapshot => Boolean(s && s.status === "stale")
+  );
+  const isStale = staleEntries.length > 0;
+  const hasFailingWithoutSaved =
+    (sourceHealth
+      ? sourceHealth.primary.status === "failing" ||
+        sourceHealth.supplemental.status === "failing"
+      : primary === "error" || supplemental === "error") && !isStale;
+
+  let savedAgeLabel = "";
+  if (isStale) {
+    const oldestIso = staleEntries[0]?.lastSuccessAt ?? null;
+    savedAgeLabel = `Showing saved data (${formatSavedAge(oldestIso, nowMs)})`;
+  }
 
   return (
     <div
@@ -33,7 +68,7 @@ export default function StatusBar({ primary, supplemental, cachedAt }: StatusBar
         style={{ color: "var(--text-muted)", fontFamily: "var(--font-mono)" }}
       >
         {updatedText}
-        {hasPartialIssue ? " · some sources unavailable" : ""}
+        {isStale ? ` · ${savedAgeLabel}` : hasFailingWithoutSaved ? " · some sources unavailable" : ""}
       </span>
     </div>
   );

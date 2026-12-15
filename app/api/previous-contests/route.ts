@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { fetchJsonWithRetry } from "@/lib/fetch-resilience";
 import {
   type PreviousContestsResult,
   type RawFinishedCodeforcesContest,
@@ -27,31 +28,25 @@ async function getFinishedCodeforces(): Promise<{
   if (cfCache && cfCache.expiresAt > now) {
     return { items: cfCache.items, ok: true };
   }
-  try {
-    const res = await fetch("https://codeforces.com/api/contest.list?gym=false", {
-      cache: "no-store",
-      signal: AbortSignal.timeout(10000),
-    });
-    if (!res.ok) return { items: cfCache?.items ?? [], ok: false };
-    const json = (await res.json()) as {
-      status?: string;
-      result?: RawFinishedCodeforcesContest[];
-    };
-    if (json.status !== "OK" || !Array.isArray(json.result)) {
-      return { items: cfCache?.items ?? [], ok: false };
-    }
-    const finished = json.result.filter((c) => c.phase === "FINISHED");
-    cfCache = { items: finished, expiresAt: now + CF_CACHE_TTL_MS };
-    return { items: finished, ok: true };
-  } catch {
+  const res = await fetchJsonWithRetry<{
+    status?: string;
+    result?: RawFinishedCodeforcesContest[];
+  }>("https://codeforces.com/api/contest.list?gym=false", {
+    timeoutMs: 10_000,
+    backoffMs: 400,
+  });
+  if (!res.ok || res.data?.status !== "OK" || !Array.isArray(res.data.result)) {
     return { items: cfCache?.items ?? [], ok: false };
   }
+  const finished = res.data.result.filter((c) => c.phase === "FINISHED");
+  cfCache = { items: finished, expiresAt: now + CF_CACHE_TTL_MS };
+  return { items: finished, ok: true };
 }
 
 async function getPastAggregatorForPlatform(platform: string): Promise<RawPastAggregatorContest[]> {
   const resource = RESOURCE_BY_PLATFORM[platform];
-  const username = process.env.CLIST_USERNAME;
-  const apiKey = process.env.CLIST_API_KEY;
+  const username = process.env.CLIST_USERNAME?.trim();
+  const apiKey = process.env.CLIST_API_KEY?.trim();
   if (!resource || !username || !apiKey) return [];
 
   const now = Date.now();
@@ -60,28 +55,26 @@ async function getPastAggregatorForPlatform(platform: string): Promise<RawPastAg
     return cached.items;
   }
 
-  try {
-    const params = new URLSearchParams({
-      resource,
-      upcoming: "false",
-      end__lt: new Date(now).toISOString(),
-      order_by: "-start",
-      limit: "25",
-      format: "json",
-    });
-    const res = await fetch(`https://clist.by/api/v4/contest/?${params}`, {
+  const params = new URLSearchParams({
+    resource,
+    upcoming: "false",
+    end__lt: new Date(now).toISOString(),
+    order_by: "-start",
+    limit: "25",
+    format: "json",
+  });
+  const res = await fetchJsonWithRetry<{ objects?: RawPastAggregatorContest[] }>(
+    `https://clist.by/api/v4/contest/?${params}`,
+    {
       headers: { Authorization: `ApiKey ${username}:${apiKey}` },
-      cache: "no-store",
-      signal: AbortSignal.timeout(8000),
-    });
-    if (!res.ok) return cached?.items ?? [];
-    const json = (await res.json()) as { objects?: RawPastAggregatorContest[] };
-    const objects = Array.isArray(json.objects) ? json.objects : [];
-    pastCache.set(platform, { items: objects, expiresAt: now + PAST_AGG_CACHE_TTL_MS });
-    return objects;
-  } catch {
-    return cached?.items ?? [];
-  }
+      timeoutMs: 8_000,
+      backoffMs: 400,
+    }
+  );
+  if (!res.ok || !res.data) return cached?.items ?? [];
+  const objects = Array.isArray(res.data.objects) ? res.data.objects : [];
+  pastCache.set(platform, { items: objects, expiresAt: now + PAST_AGG_CACHE_TTL_MS });
+  return objects;
 }
 
 export async function GET(request: Request) {
@@ -124,7 +117,7 @@ export async function GET(request: Request) {
           : undefined,
     };
     return NextResponse.json(result, {
-      headers: { "Cache-Control": "public, s-maxage=600, stale-while-revalidate=1200" },
+      headers: { "Cache-Control": "public, max-age=120, s-maxage=600, stale-while-revalidate=1200" },
     });
   }
 
@@ -138,7 +131,7 @@ export async function GET(request: Request) {
       pastReal
     );
     return NextResponse.json(result, {
-      headers: { "Cache-Control": "public, s-maxage=600, stale-while-revalidate=1200" },
+      headers: { "Cache-Control": "public, max-age=120, s-maxage=600, stale-while-revalidate=1200" },
     });
   }
 

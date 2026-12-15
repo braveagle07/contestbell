@@ -45,6 +45,14 @@ export type ContestSection =
   | "later"
   | "long-running";
 
+export type SourceHealthStatus = "ok" | "stale" | "failing";
+
+export interface SourceHealthSnapshot {
+  status: SourceHealthStatus;
+  lastSuccessAt: string | null;
+  contestCount: number;
+}
+
 export interface ApiResponse {
   contests: Contest[];
   /** UTC epoch milliseconds from the server for clock-offset calibration */
@@ -54,5 +62,9 @@ export interface ApiResponse {
     /** Generic status — no provider names */
     primary: "ok" | "error" | "no-data";
     supplemental: "ok" | "error" | "unavailable";
+  };
+  sourceHealth?: {
+    primary: SourceHealthSnapshot;
+    supplemental: SourceHealthSnapshot;
   };
 }

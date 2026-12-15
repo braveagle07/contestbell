@@ -328,6 +328,7 @@ export default function HomePage() {
                   primary={data.status.primary}
                   supplemental={data.status.supplemental}
                   cachedAt={data.cachedAt}
+                  sourceHealth={data.sourceHealth}
                 />
               ) : undefined
             }

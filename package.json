@@ -12,8 +12,10 @@
     "test:unit": "tsx --test tests/*.test.ts",
     "test:e2e": "playwright test",
     "check:links": "tsx scripts/check-links.ts",
+    "check:patterns": "tsx scripts/check-link-patterns.ts",
     "check:data": "tsx scripts/check-data.ts",
-    "verify": "tsx scripts/verify.ts"
+    "verify": "tsx scripts/verify.ts",
+    "verify:ci": "tsx scripts/verify.ts --ci"
   },
   "dependencies": {
     "@fontsource/jetbrains-mono": "^5.3.0",
