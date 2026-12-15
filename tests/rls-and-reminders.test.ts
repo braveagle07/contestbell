@@ -222,3 +222,14 @@ test("getSiteUrl and getSiteDisplayHost follow NEXT_PUBLIC_SITE_URL -> VERCEL_PR
     else process.env.NEXT_PUBLIC_VERCEL_PROJECT_PRODUCTION_URL = prevPubVercel;
   }
 });
+
+test("rls_isolation_test.sql catches both check_violation and insufficient_privilege and ends with ROLLBACK", () => {
+  const rlsTestPath = path.join(ROOT, "supabase/tests/rls_isolation_test.sql");
+  const sql = fs.readFileSync(rlsTestPath, "utf8");
+  assert.match(sql, /WHEN\s+check_violation\s+OR\s+insufficient_privilege\s+THEN/i);
+  for (const table of EXPECTED_TABLES) {
+    assert.ok(sql.includes(table), `rls_isolation_test.sql must check ${table}`);
+  }
+  assert.match(sql, /'anon'/i);
+  assert.match(sql, /ROLLBACK;\s*$/i);
+});
