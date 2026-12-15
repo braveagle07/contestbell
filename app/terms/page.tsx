@@ -86,9 +86,13 @@ export default function TermsPage() {
             </p>
             <p>
               Questions about these terms can be sent to:{" "}
-              <span className="font-mono text-xs" style={{ color: "var(--text-primary)" }}>
-                &lt;FILL IN YOUR EMAIL&gt;
-              </span>
+              <a
+                href="mailto:your-address@gmail.com"
+                className="underline font-mono text-xs"
+                style={{ color: "var(--text-primary)" }}
+              >
+                your-address@gmail.com
+              </a>
               .
             </p>
           </div>

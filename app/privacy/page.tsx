@@ -113,9 +113,13 @@ export default function PrivacyPage() {
             </ul>
             <p>
               For privacy questions or manual deletion assistance, contact:{" "}
-              <span className="font-mono text-xs" style={{ color: "var(--text-primary)" }}>
-                &lt;FILL IN YOUR EMAIL&gt;
-              </span>
+              <a
+                href="mailto:your-address@gmail.com"
+                className="underline font-mono text-xs"
+                style={{ color: "var(--text-primary)" }}
+              >
+                your-address@gmail.com
+              </a>
               .
             </p>
           </div>
