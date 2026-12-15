@@ -14,6 +14,7 @@
     "check:links": "tsx scripts/check-links.ts",
     "check:patterns": "tsx scripts/check-link-patterns.ts",
     "check:data": "tsx scripts/check-data.ts",
+    "vapid:generate": "tsx scripts/generate-vapid.ts",
     "verify": "tsx scripts/verify.ts",
     "verify:ci": "tsx scripts/verify.ts --ci"
   },

@@ -9,6 +9,7 @@ import "@fontsource/jetbrains-mono/500.css";
 import "@fontsource/jetbrains-mono/600.css";
 import "./globals.css";
 import MotionProvider from "@/components/MotionProvider";
+import ServiceWorkerRegistrar from "@/components/ServiceWorkerRegistrar";
 import { AuthProvider } from "@/lib/supabase/auth-context";
 import { getSiteUrl } from "@/lib/site-url";
 
@@ -85,7 +86,10 @@ export default function RootLayout({
       </head>
       <body>
         <MotionProvider>
-          <AuthProvider>{children}</AuthProvider>
+          <AuthProvider>
+            <ServiceWorkerRegistrar />
+            {children}
+          </AuthProvider>
         </MotionProvider>
       </body>
     </html>

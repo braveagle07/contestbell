@@ -452,7 +452,7 @@ test.describe("ContestBell production E2E", () => {
     }));
 
     const diag = attachDiagnostics(page);
-    await page.goto("/");
+    await page.goto("/", { waitUntil: "networkidle" });
     const hero = page.locator(".hero-card");
     await expect(hero).toContainText("Codeforces Round 999 (Div. 2)");
     await expect(hero).toContainText("Live now");
@@ -479,7 +479,7 @@ test.describe("ContestBell production E2E", () => {
 
     // 2) Tier 1 (<60 min) when no Tier 0 live+rated
     fixtures = buildDefaultFixtures().filter((c) => c.id !== "Codeforces:2295");
-    await page.reload();
+    await page.reload({ waitUntil: "networkidle" });
     await expect(hero).toContainText("AtCoder Beginner Contest 488");
     await expect(hero).toContainText("Starts in 45 min");
 
@@ -490,7 +490,7 @@ test.describe("ContestBell production E2E", () => {
     fixtures = buildDefaultFixtures().filter(
       (c) => c.id !== "Codeforces:2295" && c.id !== "AtCoder:abc488"
     );
-    await page.reload();
+    await page.reload({ waitUntil: "networkidle" });
     await expect(hero).toContainText("Starters 268");
     await expect(hero).toContainText("You set a reminder");
 
@@ -498,7 +498,7 @@ test.describe("ContestBell production E2E", () => {
     await page.evaluate(() => {
       window.localStorage.removeItem("cb-reminders");
     });
-    await page.reload();
+    await page.reload({ waitUntil: "networkidle" });
     await expect(hero).toContainText("Starters 268");
     await expect(hero).toContainText("Rated · Starters");
 
@@ -507,7 +507,7 @@ test.describe("ContestBell production E2E", () => {
       window.localStorage.setItem("cb-platform-filters", JSON.stringify(["LeetCode"]));
     });
     fixtures = buildDefaultFixtures().filter((c) => c.id === "LeetCode:est-weekly-533" || c.id === "Codeforces:2282");
-    await page.reload();
+    await page.reload({ waitUntil: "networkidle" });
     await expect(hero).toContainText("Weekly Contest 533");
 
     await assertCleanPage(page, diag);
@@ -548,7 +548,7 @@ test.describe("ContestBell production E2E", () => {
     }));
 
     const diag = attachDiagnostics(page);
-    await page.goto("/");
+    await page.goto("/", { waitUntil: "networkidle" });
 
     const heroTimer = page.locator(".hero-card [aria-label^='Countdown:']");
     const rowTimer = page.locator("#section-today .contest-row [aria-label^='Countdown:']");
@@ -621,7 +621,7 @@ test.describe("ContestBell production E2E", () => {
     });
 
     const diag = attachDiagnostics(page);
-    await page.goto("/");
+    await page.goto("/", { waitUntil: "networkidle" });
     await expect(page.locator(".hero-card")).toContainText("Codeforces Initial Round");
 
     // 60s interval poll
@@ -701,7 +701,7 @@ test.describe("ContestBell production E2E", () => {
     }));
 
     const diag = attachDiagnostics(page);
-    await page.goto("/");
+    await page.goto("/", { waitUntil: "networkidle" });
 
     const filterGroup = page.getByRole("group", { name: "Filter contests by platform" });
     await expect(filterGroup).toContainText("Codeforces");
@@ -769,7 +769,7 @@ test.describe("ContestBell production E2E", () => {
     }));
 
     const diag = attachDiagnostics(page);
-    await page.goto("/");
+    await page.goto("/", { waitUntil: "networkidle" });
 
     // Hover Time Ribbon pill highlights corresponding row and captures dark view
     const ribbon = page.locator(".time-ribbon");
@@ -1064,7 +1064,7 @@ test.describe("ContestBell production E2E", () => {
     }));
 
     const diag = attachDiagnostics(page);
-    await page.goto("/");
+    await page.goto("/", { waitUntil: "networkidle" });
 
     // Zero 60-second rings on dashboard or Focus Mode
     await expect(page.locator(".countdown-ring, .focus-ring-svg")).toHaveCount(0);
@@ -1200,7 +1200,7 @@ test.describe("ContestBell production E2E", () => {
     }));
 
     const diag = attachDiagnostics(page);
-    await page.goto("/");
+    await page.goto("/", { waitUntil: "networkidle" });
 
     // Topbar signed-out auth state (Run 2 upgraded to an active Google OAuth sign-in button)
     await expect(page.getByRole("button", { name: /Sign in with Google/i })).toBeVisible();
@@ -1338,16 +1338,22 @@ test.describe("ContestBell production E2E", () => {
     await page.goto("/reminders", { waitUntil: "networkidle" });
     await expect(page.locator("h1:visible")).toContainText("My Reminders");
     await expect(page.getByLabel("Default reminders")).toContainText("24 hours before");
-    await expect(page.getByLabel("Browser and phone notifications")).toContainText("Background alerts (tab closed) — Coming soon");
+    const pushCard = page.getByLabel("Browser and phone notifications");
+    await expect(pushCard).toContainText("Not configured");
+    await expect(pushCard).toContainText(
+      "Works when your browser is running, even with ContestBell closed. iPhone: add to Home Screen first."
+    );
     await page.getByText("Using iPhone/iPad?").click();
-    await expect(page.getByLabel("Browser and phone notifications")).toContainText("Add to Home Screen");
+    await expect(pushCard).toContainText("Add to Home Screen");
+    await expect(pushCard).toContainText("Safari");
     await expect(page.getByLabel("Scheduled contests")).toContainText("Codeforces Round 999");
     await expect(page.getByLabel("Notification delivery log")).toContainText("Codeforces Round 999");
     await expect(page.getByLabel("Notification delivery log")).toContainText("sent");
-    // Zero dev jargon visible
+    // Zero dev jargon or "coming soon" visible
     const remText = await page.locator("body").innerText();
     expect(remText).not.toContain("VAPID");
     expect(remText).not.toContain(".env.local");
+    expect(remText.toLowerCase()).not.toContain("coming soon");
 
     await page.screenshot({ path: path.join(SCREENS_DIR, "run2-reminders-dark-1440.png") });
 
@@ -1406,6 +1412,22 @@ test.describe("ContestBell production E2E", () => {
 
     const delRes = await page.request.delete("/api/account/delete");
     expect(delRes.status()).toBe(401);
+
+    // Dispatcher endpoint rejects unauthenticated requests (GET & POST) + sw.js/manifest.json serve cleanly
+    const dispatchPost = await page.request.post("/api/notifications/dispatch");
+    expect(dispatchPost.status()).toBe(401);
+    const dispatchGet = await page.request.get("/api/notifications/dispatch");
+    expect(dispatchGet.status()).toBe(401);
+
+    const swRes = await page.request.get("/sw.js");
+    expect(swRes.status()).toBe(200);
+    expect(await swRes.text()).toContain("showNotification");
+
+    const manifestRes = await page.request.get("/manifest.json");
+    expect(manifestRes.status()).toBe(200);
+    const manifestJson = (await manifestRes.json()) as { icons?: { sizes: string }[] };
+    expect(manifestJson.icons?.some((i) => i.sizes === "192x192")).toBe(true);
+    expect(manifestJson.icons?.some((i) => i.sizes === "512x512")).toBe(true);
 
     await context.close();
 
@@ -1507,16 +1529,17 @@ test.describe("ContestBell production E2E", () => {
       });
     });
 
+    let simulatedServerNow = BASE_NOW;
     await mockApi(page, () => ({
       contests: notifFixtures,
-      serverTime: BASE_NOW,
-      cachedAt: new Date(BASE_NOW).toISOString(),
+      serverTime: simulatedServerNow,
+      cachedAt: new Date(simulatedServerNow).toISOString(),
       status: { primary: "ok", supplemental: "error" },
       sourceHealth: {
-        primary: { status: "ok", lastSuccessAt: new Date(BASE_NOW).toISOString(), contestCount: 3 },
+        primary: { status: "ok", lastSuccessAt: new Date(simulatedServerNow).toISOString(), contestCount: 3 },
         supplemental: {
           status: "stale",
-          lastSuccessAt: new Date(BASE_NOW - 12 * 60_000).toISOString(),
+          lastSuccessAt: new Date(simulatedServerNow - 12 * 60_000).toISOString(),
           contestCount: 5,
         },
       },
@@ -1545,6 +1568,7 @@ test.describe("ContestBell production E2E", () => {
     expect(typeof healthJson.checkedAt).toBe("string");
 
     // Advance 5m 10s -> crosses the 15m boundary for Codeforces:2293 ONLY (skips muted 2291 and EST. 532)
+    simulatedServerNow += 5 * 60_000 + 10_000;
     await page.clock.fastForward(5 * 60_000 + 10_000);
     await page.clock.runFor(1500);
 
@@ -1561,6 +1585,7 @@ test.describe("ContestBell production E2E", () => {
     expect(firedCalls[0].body).toContain("IST");
 
     // Advancing another 20s must NOT duplicate the same contest+offset
+    simulatedServerNow += 20_000;
     await page.clock.fastForward(20_000);
     await page.clock.runFor(1500);
     const afterCount = await page.evaluate(

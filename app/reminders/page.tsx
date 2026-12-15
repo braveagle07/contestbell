@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useSyncExternalStore } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import {
   Bell,
@@ -9,6 +9,7 @@ import {
   Check,
   ChevronDown,
   Download,
+  LogIn,
   Pencil,
   Trash2,
 } from "lucide-react";
@@ -23,7 +24,12 @@ import {
   getBrowserNotificationPermission,
   sendTestBrowserNotification,
 } from "@/lib/notifications";
-import { detectPushSupport, subscribeBrowserToWebPush } from "@/lib/push";
+import {
+  detectPushSupport,
+  hasActivePushSubscription,
+  subscribeBrowserToWebPush,
+  unsubscribeBrowserFromWebPush,
+} from "@/lib/push";
 import { useAuth } from "@/lib/supabase/auth-context";
 import { useClientPrefs, useContestData } from "@/lib/use-contests";
 import { downloadICS, formatDisplayTime, formatDuration, googleCalendarUrl } from "@/lib/utils";
@@ -50,8 +56,19 @@ export default function RemindersPage() {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [pushStatusMsg, setPushStatusMsg] = useState<string | null>(null);
   const [pushLoading, setPushLoading] = useState(false);
+  const [hasLocalPushSub, setHasLocalPushSub] = useState(false);
   const [testNotifMsg, setTestNotifMsg] = useState<string | null>(null);
   const [permState, setPermState] = useState<NotificationPermission | "unsupported" | "unknown">("unknown");
+
+  useEffect(() => {
+    let active = true;
+    void hasActivePushSubscription().then((subActive) => {
+      if (active) setHasLocalPushSub(subActive);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const resolvedPerm =
     permState !== "unknown"
@@ -102,9 +119,13 @@ export default function RemindersPage() {
     const result = await subscribeBrowserToWebPush();
     setPushLoading(false);
     if (result.ok) {
+      setHasLocalPushSub(true);
+      setPermState("granted");
       await auth.refreshCloudState();
-      setPushStatusMsg("Background notifications enabled for this device.");
+      setPushStatusMsg("Background notifications are on for this device.");
     } else {
+      const nextPerm = getBrowserNotificationPermission();
+      setPermState(nextPerm);
       setPushStatusMsg(result.error);
     }
   };
@@ -112,15 +133,41 @@ export default function RemindersPage() {
   const handleDisableWebPush = async () => {
     setPushStatusMsg(null);
     setPushLoading(true);
-    await fetch("/api/push/subscribe", {
-      method: "DELETE",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({}),
-    }).catch(() => null);
+    await unsubscribeBrowserFromWebPush();
+    setHasLocalPushSub(false);
     await auth.refreshCloudState();
     setPushLoading(false);
-    setPushStatusMsg("Device notifications turned off.");
+    setPushStatusMsg("Background notifications turned off for this device.");
   };
+
+  const backgroundPushState:
+    | "not_configured"
+    | "unsupported"
+    | "blocked"
+    | "signed_out"
+    | "on"
+    | "off" = !mounted || !pushSupport.vapidConfigured
+    ? "not_configured"
+    : !pushSupport.supported || pushSupport.needsIosHomeScreenInstall
+      ? "unsupported"
+      : resolvedPerm === "denied"
+        ? "blocked"
+        : !auth.user
+          ? "signed_out"
+          : hasLocalPushSub || auth.pushEndpointCount > 0
+            ? "on"
+            : "off";
+
+  const backgroundPushBadge =
+    backgroundPushState === "on"
+      ? "On"
+      : backgroundPushState === "blocked"
+        ? "Blocked"
+        : backgroundPushState === "unsupported"
+          ? "Unsupported"
+          : backgroundPushState === "not_configured"
+            ? "Not configured"
+            : "Off";
 
   return (
     <AppShell
@@ -329,16 +376,29 @@ export default function RemindersPage() {
                 <BellRing size={13} aria-hidden="true" />
                 <span>Browser &amp; phone alerts</span>
               </h2>
-              {auth.user && auth.pushEndpointCount > 0 && (
-                <span className="text-[11px] font-mono" style={{ color: "var(--text-muted)" }}>
-                  {auth.pushEndpointCount} device(s)
-                </span>
-              )}
+              <span
+                className="text-[11px] font-medium px-2 py-0.5 rounded border"
+                style={{
+                  borderColor: backgroundPushState === "on" ? "var(--live-border)" : "var(--border)",
+                  background: backgroundPushState === "on" ? "var(--live-bg)" : "var(--bg-overlay)",
+                  color:
+                    backgroundPushState === "on"
+                      ? "var(--live-text)"
+                      : backgroundPushState === "blocked"
+                        ? "var(--danger-text, #E5646B)"
+                        : "var(--text-muted)",
+                }}
+              >
+                {backgroundPushBadge}
+                {backgroundPushState === "on" && auth.pushEndpointCount > 0
+                  ? ` · ${auth.pushEndpointCount} device${auth.pushEndpointCount > 1 ? "s" : ""}`
+                  : ""}
+              </span>
             </div>
 
             <p className="text-xs leading-relaxed mb-3" style={{ color: "var(--text-secondary)" }}>
-              In-tab reminders only fire while ContestBell is open. Calendar downloads (.ics) always
-              work offline even when your browser is closed.
+              Works when your browser is running, even with ContestBell closed. iPhone: add to Home
+              Screen first. Calendar downloads (.ics) always work offline everywhere.
             </p>
 
             <div className="mb-4 p-2.5 rounded-md border text-xs" style={{ borderColor: "var(--border)", background: "var(--bg-overlay)" }}>
@@ -376,27 +436,62 @@ export default function RemindersPage() {
             </div>
 
             {pushStatusMsg && (
-              <p className="text-xs font-mono mb-3" role="status" style={{ color: "var(--accent-text)" }}>
+              <p className="text-xs mb-3 font-medium" role="status" style={{ color: "var(--accent-text)" }}>
                 {pushStatusMsg}
               </p>
             )}
 
             <div className="flex flex-wrap gap-2 items-center mb-4">
-              {mounted && !pushSupport.vapidConfigured ? (
+              {backgroundPushState === "not_configured" && (
                 <button
                   type="button"
                   disabled
-                  className="btn-ghost opacity-65 cursor-not-allowed !text-xs"
-                  aria-label="Background alerts (tab closed) — coming soon"
+                  className="btn-ghost opacity-70 cursor-not-allowed !text-xs"
+                  aria-label="Background alerts not configured"
                 >
                   <BellRing size={13} aria-hidden="true" />
-                  <span>Background alerts (tab closed) — Coming soon</span>
+                  <span>Not configured</span>
                 </button>
-              ) : (
+              )}
+
+              {backgroundPushState === "unsupported" && (
+                <button
+                  type="button"
+                  disabled
+                  className="btn-ghost opacity-70 cursor-not-allowed !text-xs"
+                  aria-label="Background alerts unsupported in this browser"
+                >
+                  <BellRing size={13} aria-hidden="true" />
+                  <span>
+                    {pushSupport.needsIosHomeScreenInstall
+                      ? "Add to Home Screen first (iPhone)"
+                      : "Unsupported in this browser"}
+                  </span>
+                </button>
+              )}
+
+              {backgroundPushState === "blocked" && (
+                <p className="text-xs font-medium" style={{ color: "var(--danger-text, #E5646B)" }}>
+                  Blocked — allow notifications for this site in your browser settings, then reload.
+                </p>
+              )}
+
+              {backgroundPushState === "signed_out" && (
                 <button
                   type="button"
                   className="btn-primary !text-xs"
-                  disabled={pushLoading || !mounted}
+                  onClick={() => void auth.signInWithGoogle("/reminders")}
+                >
+                  <LogIn size={13} aria-hidden="true" />
+                  <span>Sign in with Google to enable</span>
+                </button>
+              )}
+
+              {backgroundPushState === "off" && (
+                <button
+                  type="button"
+                  className="btn-primary !text-xs"
+                  disabled={pushLoading}
                   onClick={() => void handleEnableWebPush()}
                 >
                   <BellRing size={13} aria-hidden="true" />
@@ -404,28 +499,30 @@ export default function RemindersPage() {
                 </button>
               )}
 
-              {auth.user && auth.pushEndpointCount > 0 && (
+              {backgroundPushState === "on" && (
                 <button
                   type="button"
                   className="btn-ghost !text-xs"
                   disabled={pushLoading}
                   onClick={() => void handleDisableWebPush()}
                 >
-                  Turn off
+                  <span>{pushLoading ? "Turning off..." : "Turn off"}</span>
                 </button>
               )}
             </div>
 
-            {/* Collapsible iPhone/iPad disclosure */}
+            {/* Collapsible iPhone/iPad Home Screen install steps */}
             <details className="text-xs" style={{ color: "var(--text-muted)" }}>
               <summary className="cursor-pointer inline-flex items-center gap-1 font-medium hover:underline select-none" style={{ color: "var(--text-secondary)" }}>
                 <ChevronDown size={12} aria-hidden="true" />
                 <span>Using iPhone/iPad?</span>
               </summary>
-              <p className="mt-2 pl-4 leading-relaxed">
-                Web notifications on iOS Safari require tapping <strong>Share &rarr; Add to Home Screen</strong>{" "}
-                and opening ContestBell from your Home Screen icon.
-              </p>
+              <ol className="mt-2 pl-5 list-decimal space-y-1 leading-relaxed">
+                <li>Open ContestBell in <strong>Safari</strong> (iOS 16.4 or newer).</li>
+                <li>Tap the <strong>Share</strong> button, then tap <strong>Add to Home Screen</strong> &rarr; <strong>Add</strong>.</li>
+                <li>Close Safari and launch <strong>ContestBell</strong> from your Home Screen icon.</li>
+                <li>Open <strong>My Reminders</strong> here and tap <strong>Enable background alerts</strong>.</li>
+              </ol>
             </details>
           </section>
         </div>

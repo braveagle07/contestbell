@@ -58,8 +58,32 @@ export function detectPushSupport(): PushSupportInfo {
 }
 
 export async function registerContestBellServiceWorker(): Promise<ServiceWorkerRegistration | null> {
-  if (typeof window === "undefined" || !("serviceWorker" in navigator)) return null;
+  if (
+    typeof window === "undefined" ||
+    !("serviceWorker" in navigator) ||
+    !("PushManager" in window)
+  ) {
+    return null;
+  }
   return navigator.serviceWorker.register("/sw.js", { scope: "/" });
+}
+
+export async function hasActivePushSubscription(): Promise<boolean> {
+  if (
+    typeof window === "undefined" ||
+    !("serviceWorker" in navigator) ||
+    !("PushManager" in window)
+  ) {
+    return false;
+  }
+  try {
+    const reg = await navigator.serviceWorker.getRegistration("/");
+    if (!reg) return false;
+    const sub = await reg.pushManager.getSubscription();
+    return Boolean(sub);
+  } catch {
+    return false;
+  }
 }
 
 export async function subscribeBrowserToWebPush(): Promise<
@@ -71,22 +95,22 @@ export async function subscribeBrowserToWebPush(): Promise<
     return {
       ok: false,
       error:
-        "On iOS Safari, open Share -> Add to Home Screen, then launch ContestBell from your Home Screen before enabling push alerts.",
+        "On iPhone or iPad, tap Share -> Add to Home Screen first, then open ContestBell from your Home Screen icon.",
     };
   }
   if (!info.supported) {
     return {
       ok: false,
-      error: "This browser does not support Service Worker Web Push notifications.",
+      error: "Background push notifications are not supported in this browser.",
     };
   }
   if (!info.vapidConfigured) {
     if (process.env.NODE_ENV === "development") {
-      console.info("[ContestBell] Web Push keys are not configured for push subscription.");
+      console.info("[ContestBell] Background push keys are not configured.");
     }
     return {
       ok: false,
-      error: "Background browser notifications are coming soon. Use Calendar or .ics in the meantime.",
+      error: "Background alerts are not configured on this server yet.",
     };
   }
 
@@ -97,13 +121,13 @@ export async function subscribeBrowserToWebPush(): Promise<
   if (perm !== "granted") {
     return {
       ok: false,
-      error: "Notification permission was denied in browser settings.",
+      error: "Notifications are blocked in your browser settings.",
     };
   }
 
   const reg = await registerContestBellServiceWorker();
   if (!reg) {
-    return { ok: false, error: "Could not register /sw.js service worker." };
+    return { ok: false, error: "Could not register the notification service worker." };
   }
 
   const vapidPublicKey = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY!.trim();
@@ -134,4 +158,30 @@ export async function subscribeBrowserToWebPush(): Promise<
   }
 
   return { ok: true, subscription, isIosStandalone: info.isIos && info.isStandalone };
+}
+
+export async function unsubscribeBrowserFromWebPush(): Promise<void> {
+  let endpoint: string | undefined;
+  if (
+    typeof window !== "undefined" &&
+    "serviceWorker" in navigator &&
+    "PushManager" in window
+  ) {
+    try {
+      const reg = await navigator.serviceWorker.getRegistration("/");
+      const sub = await reg?.pushManager.getSubscription();
+      if (sub) {
+        endpoint = sub.endpoint;
+        await sub.unsubscribe().catch(() => false);
+      }
+    } catch {
+      // Ignore browser unsubscribe errors and still remove server subscription row
+    }
+  }
+
+  await fetch("/api/push/subscribe", {
+    method: "DELETE",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(endpoint ? { endpoint } : {}),
+  }).catch(() => null);
 }
