@@ -21,7 +21,7 @@ export default defineConfig({
     },
   ],
   webServer: {
-    command: "npx next start -p 4173 -H 127.0.0.1",
+    command: "node scripts/start-test-server.mjs",
     port: 4173,
     reuseExistingServer: false,
     timeout: 60_000,

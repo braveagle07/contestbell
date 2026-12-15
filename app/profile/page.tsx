@@ -220,7 +220,11 @@ export default function ProfilePage() {
 
       <div className="max-w-4xl space-y-8">
         {/* Account Header Card */}
-        <section className="detail-stat-card" aria-label="Sign-in status">
+        <section
+          className="detail-stat-card"
+          aria-label="Sign-in status"
+          data-auth-configured={auth.configured ? "true" : "false"}
+        >
           {isSignedIn ? (
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div className="flex items-center gap-4 min-w-0">

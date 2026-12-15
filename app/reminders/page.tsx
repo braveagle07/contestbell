@@ -370,7 +370,11 @@ export default function RemindersPage() {
             </div>
           </section>
 
-          <section className="detail-stat-card" aria-label="Browser and phone notifications">
+          <section
+            className="detail-stat-card"
+            aria-label="Browser and phone notifications"
+            data-push-configured={pushSupport.vapidConfigured ? "true" : "false"}
+          >
             <div className="flex items-center justify-between gap-2 mb-2">
               <h2 className="h2 inline-flex items-center gap-1.5">
                 <BellRing size={13} aria-hidden="true" />

@@ -1339,7 +1339,25 @@ test.describe("ContestBell production E2E", () => {
     await expect(page.locator("h1:visible")).toContainText("My Reminders");
     await expect(page.getByLabel("Default reminders")).toContainText("24 hours before");
     const pushCard = page.getByLabel("Browser and phone notifications");
-    await expect(pushCard).toContainText("Not configured");
+    const pushConfiguredAttr = await pushCard.getAttribute("data-push-configured");
+    expect(["true", "false"]).toContain(pushConfiguredAttr);
+    if (pushConfiguredAttr === "false") {
+      await expect(pushCard).toContainText("Not configured");
+    } else {
+      const notifPerm = await page.evaluate(() =>
+        typeof Notification !== "undefined" ? Notification.permission : "unsupported"
+      );
+      if (notifPerm === "denied") {
+        await expect(pushCard).toContainText("Blocked");
+        await expect(pushCard).toContainText(
+          "Blocked — allow notifications for this site in your browser settings, then reload."
+        );
+      } else {
+        await expect(
+          pushCard.getByRole("button", { name: /Sign in with Google to enable/i })
+        ).toBeVisible();
+      }
+    }
     await expect(pushCard).toContainText(
       "Works when your browser is running, even with ContestBell closed. iPhone: add to Home Screen first."
     );
@@ -1359,10 +1377,15 @@ test.describe("ContestBell production E2E", () => {
 
     // /profile + /auth/callback checks
     await page.goto("/profile", { waitUntil: "networkidle" });
+    const signInSection = page.getByLabel("Sign-in status");
+    const authConfiguredAttr = await signInSection.getAttribute("data-auth-configured");
+    expect(["true", "false"]).toContain(authConfiguredAttr);
+    const expectedAuthGateStatus = authConfiguredAttr === "true" ? 401 : 503;
+
     await expect(
-      page.getByLabel("Sign-in status").getByRole("button", { name: /Sign in with Google/i })
+      signInSection.getByRole("button", { name: /Sign in with Google/i })
     ).toBeVisible();
-    await expect(page.getByLabel("Sign-in status")).toContainText("Only your name, email, and profile photo are saved.");
+    await expect(signInSection).toContainText("Only your name, email, and profile photo are saved.");
 
     await page.goto("/auth/callback?error=access_denied&error_description=User+cancelled", {
       waitUntil: "networkidle",
@@ -1410,8 +1433,15 @@ test.describe("ContestBell production E2E", () => {
     expect(diag.pageErrors, "No page errors").toEqual([]);
     expect(diag.failedRequests, "No failed requests").toEqual([]);
 
+    // Environment-aware strict status checks: 401 when Supabase is configured, 503 when unconfigured (never 200 or other 5xx)
     const delRes = await page.request.delete("/api/account/delete");
-    expect(delRes.status()).toBe(401);
+    expect(delRes.status()).toBe(expectedAuthGateStatus);
+
+    const pushSubPost = await page.request.post("/api/push/subscribe", { data: {} });
+    expect(pushSubPost.status()).toBe(expectedAuthGateStatus);
+
+    const pushSubDel = await page.request.delete("/api/push/subscribe", { data: {} });
+    expect(pushSubDel.status()).toBe(expectedAuthGateStatus);
 
     // Dispatcher endpoint rejects unauthenticated requests (GET & POST) + sw.js/manifest.json serve cleanly
     const dispatchPost = await page.request.post("/api/notifications/dispatch");
