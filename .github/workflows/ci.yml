@@ -8,20 +8,17 @@ jobs:
   verify:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
-          node-version: "22"
-          cache: npm
+          node-version: "24"
+          cache: "npm"
 
       - run: npm ci
 
       - name: Install Playwright Chromium
         run: npx playwright install --with-deps chromium
 
-      - name: Run full verification
-        env:
-          CLIST_USERNAME: ${{ secrets.CLIST_USERNAME }}
-          CLIST_API_KEY: ${{ secrets.CLIST_API_KEY }}
-        run: npm run verify
+      - name: Run deterministic CI verification
+        run: npm run verify:ci

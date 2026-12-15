@@ -1,4 +1,4 @@
-name: Production Data & Link Watch
+name: Live Data & Link Watch
 
 on:
   schedule:
@@ -9,21 +9,35 @@ jobs:
   watch:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
-          node-version: "22"
-          cache: npm
+          node-version: "24"
+          cache: "npm"
 
       - run: npm ci
 
-      - name: Check live production data
+      - name: Check contest data freshness and coverage
+        continue-on-error: true
         env:
+          CLIST_USERNAME: ${{ secrets.CLIST_USERNAME }}
+          CLIST_API_KEY: ${{ secrets.CLIST_API_KEY }}
           CONTESTBELL_URL: ${{ vars.PRODUCTION_URL }}
         run: npm run check:data
 
-      - name: Check live production contest links
+      - name: Audit verified URL patterns per platform
+        continue-on-error: true
         env:
+          CLIST_USERNAME: ${{ secrets.CLIST_USERNAME }}
+          CLIST_API_KEY: ${{ secrets.CLIST_API_KEY }}
+          CONTESTBELL_URL: ${{ vars.PRODUCTION_URL }}
+        run: npm run check:patterns
+
+      - name: Check live contest links
+        continue-on-error: true
+        env:
+          CLIST_USERNAME: ${{ secrets.CLIST_USERNAME }}
+          CLIST_API_KEY: ${{ secrets.CLIST_API_KEY }}
           CONTESTBELL_URL: ${{ vars.PRODUCTION_URL }}
         run: npm run check:links

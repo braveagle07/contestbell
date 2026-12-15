@@ -1,7 +1,7 @@
 /**
- * Full verification pipeline:
- * lint -> tsc -> unit tests -> production build -> e2e -> check:data -> check:links
- * Prints a one-screen PASS/FAIL summary at the end.
+ * Verification pipeline:
+ * Default (`npm run verify`): lint -> tsc -> test:unit -> build -> test:e2e -> check:data -> check:patterns -> check:links
+ * CI (`npm run verify:ci` / `--ci`): lint -> tsc -> test:unit -> build -> test:e2e (100% deterministic, zero secrets/network)
  */
 import { spawnSync } from "node:child_process";
 
@@ -11,15 +11,23 @@ interface Step {
   args: string[];
 }
 
-const STEPS: Step[] = [
+const isCi = process.argv.includes("--ci");
+
+const CI_STEPS: Step[] = [
   { name: "lint", cmd: "npm", args: ["run", "lint"] },
   { name: "tsc", cmd: "npx", args: ["tsc", "--noEmit"] },
   { name: "test:unit", cmd: "npm", args: ["run", "test:unit"] },
   { name: "build", cmd: "npm", args: ["run", "build"] },
   { name: "test:e2e", cmd: "npm", args: ["run", "test:e2e"] },
+];
+
+const LIVE_STEPS: Step[] = [
   { name: "check:data", cmd: "npm", args: ["run", "check:data"] },
+  { name: "check:patterns", cmd: "npm", args: ["run", "check:patterns"] },
   { name: "check:links", cmd: "npm", args: ["run", "check:links"] },
 ];
+
+const STEPS: Step[] = isCi ? CI_STEPS : [...CI_STEPS, ...LIVE_STEPS];
 
 interface Result {
   name: string;
