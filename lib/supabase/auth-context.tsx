@@ -49,6 +49,7 @@ export interface AuthContextValue {
   clearAuthError: () => void;
   signInWithGoogle: (nextPath?: string) => Promise<void>;
   signOut: () => Promise<void>;
+  deleteAccountData: () => Promise<{ ok: boolean; error?: string }>;
   confirmLocalImport: (contests?: Contest[]) => Promise<void>;
   dismissLocalImport: () => Promise<void>;
   refreshCloudState: () => Promise<void>;
@@ -192,9 +193,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setAuthError(null);
     const supabase = getSupabaseBrowserClient();
     if (!supabase) {
-      setAuthError(
-        "Supabase URL or Publishable Key is missing in .env.local. Follow docs/AUTH_SETUP.md."
+      console.error(
+        "[ContestBell] Auth configuration missing: NEXT_PUBLIC_SUPABASE_URL or NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY is not set."
       );
+      setAuthError("Sign-in isn't available right now. Please try again later.");
       return;
     }
 
@@ -223,6 +225,33 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
     resetCloudState();
     localPrefs.clearAccountSessionState();
+  }, [resetCloudState]);
+
+  const deleteAccountData = useCallback(async (): Promise<{ ok: boolean; error?: string }> => {
+    setAuthError(null);
+    try {
+      const res = await fetch("/api/account/delete", { method: "DELETE" });
+      if (!res.ok) {
+        const payload = (await res.json().catch(() => ({}))) as { error?: string };
+        return {
+          ok: false,
+          error: payload.error ?? "Could not delete your account data right now. Please try again.",
+        };
+      }
+      const supabase = getSupabaseBrowserClient();
+      if (supabase) {
+        await supabase.auth.signOut().catch(() => null);
+      }
+      resetCloudState();
+      localPrefs.clearAccountSessionState();
+      return { ok: true };
+    } catch (err) {
+      console.error("[ContestBell] Account deletion request failed:", err);
+      return {
+        ok: false,
+        error: "Could not delete your account data right now. Please try again.",
+      };
+    }
   }, [resetCloudState]);
 
   const refreshCloudState = useCallback(async () => {
@@ -522,6 +551,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       clearAuthError: () => setAuthError(null),
       signInWithGoogle,
       signOut,
+      deleteAccountData,
       confirmLocalImport,
       dismissLocalImport,
       refreshCloudState,
@@ -549,6 +579,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       authError,
       signInWithGoogle,
       signOut,
+      deleteAccountData,
       confirmLocalImport,
       dismissLocalImport,
       refreshCloudState,

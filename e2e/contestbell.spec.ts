@@ -192,9 +192,19 @@ async function assertCleanPage(page: Page, diag: Diagnostics): Promise<void> {
     const tiles = Array.from(document.querySelectorAll<HTMLElement>(".platform-logo-tile"));
     const visibleHeaderMarks = Array.from(
       document.querySelectorAll<SVGSVGElement>("header .bell-logo svg.bell-physics-mark")
-    ).filter((svg) => getComputedStyle(svg).display !== "none");
+    ).filter(
+      (svg) =>
+        getComputedStyle(svg).display !== "none" &&
+        svg.getClientRects().length > 0 &&
+        svg.getBoundingClientRect().height > 0
+    );
     const visibleFooterMarks = Array.from(document.querySelectorAll<HTMLImageElement>("footer img"))
-      .filter((img) => getComputedStyle(img).display !== "none");
+      .filter(
+        (img) =>
+          getComputedStyle(img).display !== "none" &&
+          img.getClientRects().length > 0 &&
+          img.offsetHeight > 0
+      );
 
     return {
       tiles: tiles
@@ -1328,7 +1338,7 @@ test.describe("ContestBell production E2E", () => {
     await page.goto("/reminders", { waitUntil: "networkidle" });
     await expect(page.locator("h1:visible")).toContainText("My Reminders");
     await expect(page.getByLabel("Default reminders")).toContainText("24 hours before");
-    await expect(page.getByLabel("Browser and phone notifications")).toContainText("Coming soon");
+    await expect(page.getByLabel("Browser and phone notifications")).toContainText("Background alerts — Coming soon");
     await page.getByText("Using iPhone/iPad?").click();
     await expect(page.getByLabel("Browser and phone notifications")).toContainText("Add to Home Screen");
     await expect(page.getByLabel("Scheduled contests")).toContainText("Codeforces Round 999");
@@ -1353,7 +1363,43 @@ test.describe("ContestBell production E2E", () => {
     await expect(page).toHaveURL(/\/profile\?auth_error=/);
     await expect(page.locator(".setup-banner[role='alert']")).toContainText("User cancelled");
 
+    // Pre-launch legal pages, footer links, /about accuracy, and unauthenticated delete guard
+    const footerNav = page.locator("footer nav[aria-label='Footer links']");
+    await expect(footerNav.getByRole("link", { name: "Privacy" })).toBeVisible();
+    await expect(footerNav.getByRole("link", { name: "Terms" })).toBeVisible();
+    await expect(footerNav.getByRole("link", { name: "About & data sources" })).toBeVisible();
+
+    await footerNav.getByRole("link", { name: "Privacy" }).click();
+    await expect(page).toHaveURL(/\/privacy$/);
+    await expect(page.locator("h1:visible")).toContainText("Privacy Policy");
+    const privacyText = await page.locator("body").innerText();
+    expect(privacyText).toContain("Delete my account data");
+    expect(privacyText).toContain("<FILL IN YOUR EMAIL>");
+    expect(privacyText.toLowerCase()).not.toContain("clist");
+    expect(privacyText.toLowerCase()).not.toContain("localhost");
+    expect(privacyText).not.toContain(".env.local");
     await assertCleanPage(page, diag);
+
+    await page.locator("footer nav[aria-label='Footer links']").getByRole("link", { name: "Terms" }).click();
+    await expect(page).toHaveURL(/\/terms$/);
+    await expect(page.locator("h1:visible")).toContainText("Terms of Service");
+    const termsText = await page.locator("body").innerText();
+    expect(termsText).toContain("<FILL IN YOUR EMAIL>");
+    expect(termsText.toLowerCase()).not.toContain("clist");
+    expect(termsText.toLowerCase()).not.toContain("localhost");
+    await assertCleanPage(page, diag);
+
+    await page.goto("/about", { waitUntil: "networkidle" });
+    await expect(page.locator("body")).toContainText("Accounts are completely optional.");
+    await expect(page.locator("body")).toContainText("Clist.by");
+    expect(diag.consoleErrors, "No console errors").toEqual([]);
+    expect(diag.consoleWarnings, "No console warnings").toEqual([]);
+    expect(diag.pageErrors, "No page errors").toEqual([]);
+    expect(diag.failedRequests, "No failed requests").toEqual([]);
+
+    const delRes = await page.request.delete("/api/account/delete");
+    expect(delRes.status()).toBe(401);
+
     await context.close();
 
     // Mobile 390px light check on /reminders + Copper light theme
@@ -1378,6 +1424,11 @@ test.describe("ContestBell production E2E", () => {
     await mPage.goto("/reminders", { waitUntil: "networkidle" });
     await expect(mPage.locator("h1:visible")).toContainText("My Reminders");
     await mPage.screenshot({ path: path.join(SCREENS_DIR, "run2-reminders-light-390.png") });
+    await assertCleanPage(mPage, mDiag);
+
+    // Light mobile check for /privacy and footer links
+    await mPage.goto("/privacy", { waitUntil: "networkidle" });
+    await expect(mPage.locator("h1:visible")).toContainText("Privacy Policy");
     await assertCleanPage(mPage, mDiag);
     await mobileCtx.close();
   });

@@ -1,18 +1,21 @@
 "use client";
 
-import { useSyncExternalStore } from "react";
+import { useState, useSyncExternalStore } from "react";
 import Image from "next/image";
 import Link from "next/link";
-import { Cloud, LogIn, LogOut, ShieldCheck, UploadCloud, User } from "lucide-react";
+import { Cloud, LogIn, LogOut, ShieldCheck, Trash2, UploadCloud, User } from "lucide-react";
 import { useAuth } from "@/lib/supabase/auth-context";
 import { useClientPrefs, useContestData } from "@/lib/use-contests";
 import AppShell from "@/components/AppShell";
-import { PageHeader } from "@/components/LayoutPrimitives";
+import { PageHeader, Section } from "@/components/LayoutPrimitives";
 
 export default function ProfilePage() {
   const { activeContests, availablePlatforms, isValidating, mutate, mounted } = useContestData();
   const { notifScheduled, favoritesSet, timezone, notificationLog } = useClientPrefs();
   const auth = useAuth();
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteFeedback, setDeleteFeedback] = useState<{ ok: boolean; text: string } | null>(null);
   const urlError = useSyncExternalStore(
     () => () => {},
     () => new URLSearchParams(window.location.search).get("auth_error"),
@@ -23,6 +26,25 @@ export default function ProfilePage() {
   const displayName =
     auth.profile?.displayName ?? auth.profile?.email?.split("@")[0] ?? "Coder";
   const avatarUrl = auth.profile?.avatarUrl ?? null;
+
+  const handleDeleteAccountData = async () => {
+    setDeleting(true);
+    setDeleteFeedback(null);
+    const res = await auth.deleteAccountData();
+    setDeleting(false);
+    setConfirmingDelete(false);
+    if (res.ok) {
+      setDeleteFeedback({
+        ok: true,
+        text: "Your account data has been deleted and you have been signed out.",
+      });
+    } else {
+      setDeleteFeedback({
+        ok: false,
+        text: res.error ?? "Could not delete your account data right now. Please try again.",
+      });
+    }
+  };
 
   return (
     <AppShell
@@ -180,6 +202,97 @@ export default function ProfilePage() {
             </Link>
           </div>
         </section>
+      </div>
+
+      <div className="max-w-3xl mt-8">
+        <Section
+          title="Account Data & Privacy"
+          subtitle="Review what is saved or permanently delete your cloud account data."
+          ariaLabel="Account data and privacy"
+        >
+          <div className="detail-stat-card flex flex-col gap-4">
+            {deleteFeedback && (
+              <p
+                role="status"
+                className="text-xs font-mono"
+                style={{ color: deleteFeedback.ok ? "var(--live-text)" : "var(--danger)" }}
+              >
+                {deleteFeedback.text}
+              </p>
+            )}
+
+            {isSignedIn ? (
+              <>
+                <p className="text-xs leading-relaxed" style={{ color: "var(--text-secondary)" }}>
+                  Deleting your account data removes your saved profile, scheduled reminders,
+                  starred favorites, notification logs, push device subscriptions, practiced round
+                  markers, and any saved notes or reviews, then signs you out.
+                </p>
+
+                {!confirmingDelete ? (
+                  <div className="flex flex-wrap items-center gap-3">
+                    <button
+                      type="button"
+                      className="btn-ghost !text-xs"
+                      style={{ color: "var(--danger)", borderColor: "var(--danger)" }}
+                      onClick={() => {
+                        setDeleteFeedback(null);
+                        setConfirmingDelete(true);
+                      }}
+                    >
+                      <Trash2 size={13} aria-hidden="true" />
+                      <span>Delete my account data</span>
+                    </button>
+                  </div>
+                ) : (
+                  <div
+                    className="p-3 rounded-md border flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                    style={{ borderColor: "var(--danger)", background: "var(--bg-overlay)" }}
+                  >
+                    <p className="text-xs font-medium" style={{ color: "var(--text-primary)" }}>
+                      Permanently delete all saved account data and sign out? This cannot be undone.
+                    </p>
+                    <div className="flex items-center gap-2 flex-shrink-0">
+                      <button
+                        type="button"
+                        className="btn-primary !text-xs"
+                        style={{ background: "var(--danger)", color: "#FFFFFF" }}
+                        disabled={deleting}
+                        onClick={() => void handleDeleteAccountData()}
+                      >
+                        {deleting ? "Deleting..." : "Confirm delete"}
+                      </button>
+                      <button
+                        type="button"
+                        className="btn-ghost !text-xs"
+                        disabled={deleting}
+                        onClick={() => setConfirmingDelete(false)}
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </>
+            ) : (
+              <p className="text-xs leading-relaxed" style={{ color: "var(--text-secondary)" }}>
+                You are currently in signed-out local mode, so no account data is stored on our
+                servers. To delete account data later, sign in here and use{" "}
+                <strong>Delete my account data</strong>. You can clear local browser data anytime via
+                your browser&apos;s site settings.
+              </p>
+            )}
+
+            <div className="flex flex-wrap gap-4 text-xs font-mono pt-1">
+              <Link href="/privacy" className="underline" style={{ color: "var(--accent-text)" }}>
+                Privacy Policy
+              </Link>
+              <Link href="/terms" className="underline" style={{ color: "var(--accent-text)" }}>
+                Terms of Service
+              </Link>
+            </div>
+          </div>
+        </Section>
       </div>
     </AppShell>
   );

@@ -605,17 +605,41 @@ export default function ContestDetailClient({
               All times shown in{" "}
               <span style={{ color: "var(--text-amber)" }}>{userZoneAbbr}</span>
             </p>
-            <Link
-              href="/about"
-              style={{
-                color: "var(--text-muted)",
-                fontFamily: "var(--font-mono)",
-                fontSize: "0.7rem",
-                textDecoration: "underline",
-              }}
-            >
-              About & data sources
-            </Link>
+            <nav className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1" aria-label="Footer links">
+              <Link
+                href="/about"
+                style={{
+                  color: "var(--text-muted)",
+                  fontFamily: "var(--font-mono)",
+                  fontSize: "0.7rem",
+                  textDecoration: "underline",
+                }}
+              >
+                About &amp; data sources
+              </Link>
+              <Link
+                href="/privacy"
+                style={{
+                  color: "var(--text-muted)",
+                  fontFamily: "var(--font-mono)",
+                  fontSize: "0.7rem",
+                  textDecoration: "underline",
+                }}
+              >
+                Privacy
+              </Link>
+              <Link
+                href="/terms"
+                style={{
+                  color: "var(--text-muted)",
+                  fontFamily: "var(--font-mono)",
+                  fontSize: "0.7rem",
+                  textDecoration: "underline",
+                }}
+              >
+                Terms
+              </Link>
+            </nav>
           </div>
         </footer>
       </div>

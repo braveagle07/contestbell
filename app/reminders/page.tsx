@@ -333,10 +333,10 @@ export default function RemindersPage() {
                   type="button"
                   disabled
                   className="btn-ghost opacity-65 cursor-not-allowed !text-xs"
-                  aria-label="Background push notifications coming soon"
+                  aria-label="Background push alerts — coming soon"
                 >
                   <BellRing size={13} aria-hidden="true" />
-                  <span>Coming soon</span>
+                  <span>Background alerts — Coming soon</span>
                 </button>
               ) : (
                 <button

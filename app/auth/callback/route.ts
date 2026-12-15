@@ -26,7 +26,7 @@ export async function GET(request: Request) {
     const supabase = await createSupabaseServerClient();
     if (!supabase) {
       return NextResponse.redirect(
-        `${origin}/profile?auth_error=${encodeURIComponent("Supabase environment variables are not configured.")}`
+        `${origin}/profile?auth_error=${encodeURIComponent("Sign-in isn't available right now. Please try again later.")}`
       );
     }
 

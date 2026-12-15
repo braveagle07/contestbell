@@ -17,7 +17,7 @@ export async function POST(request: Request) {
   const supabase = await createSupabaseServerClient();
   if (!supabase) {
     return NextResponse.json(
-      { error: "Supabase is not configured on this server." },
+      { error: "Notification alerts service is temporarily unavailable." },
       { status: 503 }
     );
   }
@@ -62,7 +62,10 @@ export async function POST(request: Request) {
 export async function DELETE(request: Request) {
   const supabase = await createSupabaseServerClient();
   if (!supabase) {
-    return NextResponse.json({ error: "Supabase is not configured." }, { status: 503 });
+    return NextResponse.json(
+      { error: "Notification alerts service is temporarily unavailable." },
+      { status: 503 }
+    );
   }
 
   const { data: userData } = await supabase.auth.getUser();

@@ -460,17 +460,41 @@ export default function AppShell({
               All times shown in{" "}
               <span style={{ color: "var(--text-amber)" }}>{zoneLabel}</span>
             </p>
-            <Link
-              href="/about"
-              style={{
-                color: "var(--text-muted)",
-                fontFamily: "var(--font-mono)",
-                fontSize: "0.7rem",
-                textDecoration: "underline",
-              }}
-            >
-              About &amp; data sources
-            </Link>
+            <nav className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1" aria-label="Footer links">
+              <Link
+                href="/about"
+                style={{
+                  color: "var(--text-muted)",
+                  fontFamily: "var(--font-mono)",
+                  fontSize: "0.7rem",
+                  textDecoration: "underline",
+                }}
+              >
+                About &amp; data sources
+              </Link>
+              <Link
+                href="/privacy"
+                style={{
+                  color: "var(--text-muted)",
+                  fontFamily: "var(--font-mono)",
+                  fontSize: "0.7rem",
+                  textDecoration: "underline",
+                }}
+              >
+                Privacy
+              </Link>
+              <Link
+                href="/terms"
+                style={{
+                  color: "var(--text-muted)",
+                  fontFamily: "var(--font-mono)",
+                  fontSize: "0.7rem",
+                  textDecoration: "underline",
+                }}
+              >
+                Terms
+              </Link>
+            </nav>
           </div>
         </footer>
       </div>
@@ -549,13 +573,29 @@ export default function AppShell({
               </button>
             )}
 
-            <Link
-              href="/about"
-              onClick={() => setMobileMoreOpen(false)}
-              className="btn-ghost w-full justify-center text-xs"
-            >
-              About &amp; data sources
-            </Link>
+            <div className="grid grid-cols-3 gap-2">
+              <Link
+                href="/about"
+                onClick={() => setMobileMoreOpen(false)}
+                className="btn-ghost w-full justify-center text-xs"
+              >
+                About
+              </Link>
+              <Link
+                href="/privacy"
+                onClick={() => setMobileMoreOpen(false)}
+                className="btn-ghost w-full justify-center text-xs"
+              >
+                Privacy
+              </Link>
+              <Link
+                href="/terms"
+                onClick={() => setMobileMoreOpen(false)}
+                className="btn-ghost w-full justify-center text-xs"
+              >
+                Terms
+              </Link>
+            </div>
           </div>
         </div>
       )}

@@ -10,9 +10,10 @@ import "@fontsource/jetbrains-mono/600.css";
 import "./globals.css";
 import MotionProvider from "@/components/MotionProvider";
 import { AuthProvider } from "@/lib/supabase/auth-context";
+import { getSiteUrl } from "@/lib/site-url";
 
 export const metadata: Metadata = {
-  metadataBase: new URL("https://contestbell.vercel.app"),
+  metadataBase: new URL(getSiteUrl()),
   title: "ContestBell — Never Miss a Contest",
   description:
     "Track upcoming competitive programming contests from Codeforces, LeetCode, CodeChef, AtCoder and more. Live countdowns, calendar reminders, zero excuses.",

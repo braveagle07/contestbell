@@ -110,12 +110,22 @@ export default function AboutPage() {
               marginBottom: 16,
             }}
           >
-            Privacy
+            Privacy &amp; Accounts
           </h2>
-          <p style={{ color: "var(--text-secondary)", lineHeight: 1.7 }}>
-            No account required. No tracking cookies. Attendance streaks and preferences are stored
-            only in your browser&apos;s localStorage. Timezone is auto-detected from your device — no
-            geolocation or IP lookup is ever used.
+          <p style={{ color: "var(--text-secondary)", lineHeight: 1.7, marginBottom: 12 }}>
+            Accounts are completely optional. When you stay signed out, your preferences, favorites,
+            reminders, and practice status stay only in your browser&apos;s local storage. If you choose
+            to sign in with Google, your name, email, avatar, and contest workspace sync to your account
+            so you can access them across devices. Timezone detection runs locally on your device — no
+            IP lookup or ad tracking is used.
+          </p>
+          <p style={{ fontSize: "0.8125rem", fontFamily: "var(--font-mono)" }}>
+            <Link href="/privacy" style={{ color: "var(--amber)", textDecoration: "underline", marginRight: 16 }}>
+              Privacy Policy
+            </Link>
+            <Link href="/terms" style={{ color: "var(--amber)", textDecoration: "underline" }}>
+              Terms of Service
+            </Link>
           </p>
         </section>
 

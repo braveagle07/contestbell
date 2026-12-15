@@ -11,6 +11,7 @@ import {
   normalizeReminderOffsets,
 } from "../lib/prefs";
 import { importLocalBundleToCloud } from "../lib/supabase/sync";
+import { getSiteDisplayHost, getSiteUrl } from "../lib/site-url";
 
 const ROOT = process.cwd();
 
@@ -190,4 +191,34 @@ test("Local-to-cloud import deduplicates and skips estimated (EST.) contests", a
 
   const profileCall = updateCalls.find((c) => c.table === "profiles");
   assert.ok(profileCall);
+});
+
+test("getSiteUrl and getSiteDisplayHost follow NEXT_PUBLIC_SITE_URL -> VERCEL_PROJECT_PRODUCTION_URL -> localhost", () => {
+  const prevSite = process.env.NEXT_PUBLIC_SITE_URL;
+  const prevVercel = process.env.VERCEL_PROJECT_PRODUCTION_URL;
+  const prevPubVercel = process.env.NEXT_PUBLIC_VERCEL_PROJECT_PRODUCTION_URL;
+
+  try {
+    process.env.NEXT_PUBLIC_SITE_URL = "https://custom.contestbell.example/";
+    process.env.VERCEL_PROJECT_PRODUCTION_URL = "preview.vercel.app";
+    assert.equal(getSiteUrl(), "https://custom.contestbell.example");
+    assert.equal(getSiteDisplayHost(), "custom.contestbell.example");
+
+    delete process.env.NEXT_PUBLIC_SITE_URL;
+    process.env.VERCEL_PROJECT_PRODUCTION_URL = "contestbell-prod.vercel.app";
+    assert.equal(getSiteUrl(), "https://contestbell-prod.vercel.app");
+    assert.equal(getSiteDisplayHost(), "contestbell-prod.vercel.app");
+
+    delete process.env.VERCEL_PROJECT_PRODUCTION_URL;
+    delete process.env.NEXT_PUBLIC_VERCEL_PROJECT_PRODUCTION_URL;
+    assert.equal(getSiteUrl(), "http://localhost:3000");
+    assert.equal(getSiteDisplayHost(), "ContestBell");
+  } finally {
+    if (prevSite === undefined) delete process.env.NEXT_PUBLIC_SITE_URL;
+    else process.env.NEXT_PUBLIC_SITE_URL = prevSite;
+    if (prevVercel === undefined) delete process.env.VERCEL_PROJECT_PRODUCTION_URL;
+    else process.env.VERCEL_PROJECT_PRODUCTION_URL = prevVercel;
+    if (prevPubVercel === undefined) delete process.env.NEXT_PUBLIC_VERCEL_PROJECT_PRODUCTION_URL;
+    else process.env.NEXT_PUBLIC_VERCEL_PROJECT_PRODUCTION_URL = prevPubVercel;
+  }
 });

@@ -2,6 +2,7 @@
 
 import { useCallback } from "react";
 import { Share2, Download } from "lucide-react";
+import { getSiteDisplayHost } from "@/lib/site-url";
 
 interface StreakCardProps {
   streak: number;
@@ -80,10 +81,10 @@ export default function StreakCard({ streak, attended }: StreakCardProps) {
     ctx.font = "bold 28px 'Sora', system-ui, sans-serif";
     ctx.fillText(`${attended} CONTESTS ATTENDED`, 540, 1000);
 
-    // Bottom motivational text
+    // Bottom branding label (from configurable site URL)
     ctx.fillStyle = "rgba(250,247,240,0.3)";
     ctx.font = "24px 'JetBrains Mono', monospace";
-    ctx.fillText("contestbell.app", 540, 1230);
+    ctx.fillText(getSiteDisplayHost(), 540, 1230);
 
     // Convert to blob
     return new Promise<Blob | null>((resolve) => {
