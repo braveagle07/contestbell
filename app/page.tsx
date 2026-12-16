@@ -296,12 +296,12 @@ export default function HomePage() {
           />
 
           {data && (
-            <div className="grid grid-cols-3 gap-4">
-              <div className="detail-stat-card">
+            <div className="grid grid-cols-3 gap-2.5 sm:gap-4 items-stretch" data-testid="dashboard-stat-grid">
+              <div className="detail-stat-card h-full flex flex-col justify-between min-w-0">
                 <span className="detail-stat-label">Upcoming</span>
                 <p className="detail-stat-value text-lg">{activeContests.length}</p>
               </div>
-              <div className="detail-stat-card">
+              <div className="detail-stat-card h-full flex flex-col justify-between min-w-0">
                 <span className="detail-stat-label">Live Now</span>
                 <p
                   className="detail-stat-value text-lg"
@@ -310,7 +310,7 @@ export default function HomePage() {
                   {liveCount}
                 </p>
               </div>
-              <div className="detail-stat-card">
+              <div className="detail-stat-card h-full flex flex-col justify-between min-w-0">
                 <span className="detail-stat-label">Platforms</span>
                 <p className="detail-stat-value text-lg">{availablePlatforms.length}</p>
               </div>
@@ -396,27 +396,27 @@ export default function HomePage() {
 
               <section className="detail-stat-card" aria-label="Quick actions">
                 <span className="detail-stat-label">Quick Actions</span>
-                <div className="grid grid-cols-2 gap-2">
+                <div className="grid grid-cols-2 gap-2 items-stretch" data-testid="quick-actions-grid">
                   <button
                     type="button"
-                    className="btn-ghost justify-start text-xs"
+                    className="btn-ghost justify-start text-xs min-w-0 min-h-[38px]"
                     disabled={!focusCandidate}
                     onClick={() => focusCandidate && downloadICS(focusCandidate)}
                   >
-                    <Download size={12} aria-hidden="true" />
-                    <span>Export .ics</span>
+                    <Download size={12} className="flex-shrink-0" aria-hidden="true" />
+                    <span className="truncate">Export .ics</span>
                   </button>
-                  <Link href="/reminders" className="btn-ghost justify-start text-xs">
-                    <Bell size={12} aria-hidden="true" />
-                    <span>Reminders ({notifScheduled.size})</span>
+                  <Link href="/reminders" className="btn-ghost justify-start text-xs min-w-0 min-h-[38px]">
+                    <Bell size={12} className="flex-shrink-0" aria-hidden="true" />
+                    <span className="truncate">Reminders ({notifScheduled.size})</span>
                   </Link>
-                  <Link href="/favorites" className="btn-ghost justify-start text-xs">
-                    <Star size={12} aria-hidden="true" />
-                    <span>Favorites ({favoritesSet.size})</span>
+                  <Link href="/favorites" className="btn-ghost justify-start text-xs min-w-0 min-h-[38px]">
+                    <Star size={12} className="flex-shrink-0" aria-hidden="true" />
+                    <span className="truncate">Favorites ({favoritesSet.size})</span>
                   </Link>
-                  <Link href="/calendar" className="btn-ghost justify-start text-xs">
-                    <CalendarPlus size={12} aria-hidden="true" />
-                    <span>Calendar</span>
+                  <Link href="/calendar" className="btn-ghost justify-start text-xs min-w-0 min-h-[38px]">
+                    <CalendarPlus size={12} className="flex-shrink-0" aria-hidden="true" />
+                    <span className="truncate">Calendar</span>
                   </Link>
                 </div>
               </section>
@@ -574,7 +574,7 @@ export default function HomePage() {
                 className={`mt-8 grid grid-cols-1 xl:grid-cols-3 gap-4 items-stretch ${mobileTab === "timeline" ? "block" : "hidden md:grid"
                   }`}
               >
-                <div className="xl:col-span-2 min-w-0">
+                <div className="xl:col-span-2 min-w-0 flex flex-col h-full">
                   <TimeRibbon
                     contests={filtered}
                     tz={timezone}
@@ -590,7 +590,7 @@ export default function HomePage() {
                     onScheduleNotif={handleScheduleNotif}
                   />
                 </div>
-                <div className="min-w-0">
+                <div className="min-w-0 flex flex-col h-full">
                   <CalendarMiniMonth
                     contests={activeContests}
                     tz={timezone}

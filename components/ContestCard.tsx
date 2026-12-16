@@ -182,9 +182,8 @@ export function TimetableRow({
 
   return (
     <div
-      className={`contest-row ${stateClass} ${isHighlighted ? "is-ribbon-linked" : ""} ${
-        isMuted ? "is-muted" : ""
-      }`}
+      className={`contest-row ${stateClass} ${isHighlighted ? "is-ribbon-linked" : ""} ${isMuted ? "is-muted" : ""
+        }`}
       data-contest-id={contest.id}
       role="row"
       onMouseEnter={() => onHoverContest?.(contest.id)}
@@ -357,9 +356,8 @@ export function MobileCard({
 
   return (
     <div
-      className={`contest-card-mobile ${stateClass} ${isHighlighted ? "is-ribbon-linked" : ""} ${
-        isMuted ? "is-muted" : ""
-      }`}
+      className={`contest-card-mobile ${stateClass} ${isHighlighted ? "is-ribbon-linked" : ""} ${isMuted ? "is-muted" : ""
+        }`}
       data-contest-id={contest.id}
       onMouseEnter={() => onHoverContest?.(contest.id)}
       onMouseLeave={() => onHoverContest?.(null)}
@@ -389,7 +387,8 @@ export function MobileCard({
       <Link
         href={`/contests/${slug}`}
         transitionTypes={["nav-forward"]}
-        className="contest-row-link block text-sm font-semibold text-[var(--text-primary)] mb-2 leading-snug font-heading"
+        className="contest-row-link block text-sm font-semibold text-[var(--text-primary)] mb-2 leading-snug font-heading line-clamp-2"
+        title={contest.name}
         style={{ fontFamily: "var(--font-heading)" }}
       >
         {contest.name}
@@ -397,15 +396,15 @@ export function MobileCard({
 
       {/* Time + countdown row */}
       <div className="flex items-center justify-between gap-2 mb-3">
-        <div>
+        <div className="min-w-0">
           <span className="block text-[10px] text-[var(--text-muted)] font-mono mb-0.5">
             {formatDateOnly(startMs, tz)}
           </span>
-          <span className="text-xs font-mono text-[var(--text-secondary)]">
+          <span className="text-xs font-mono text-[var(--text-secondary)] whitespace-nowrap">
             {formatTimeOnly(startMs, tz)}
           </span>
         </div>
-        <div className="text-right">
+        <div className="text-right flex-shrink-0">
           <span className="block text-[10px] text-[var(--text-muted)] font-mono mb-0.5">
             {isLive ? "ends in" : "starts in"}
           </span>

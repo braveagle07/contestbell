@@ -123,6 +123,10 @@ export interface PrefsAdapter {
   setTheme(theme: ThemeId): void;
   getShowCountdownInTitle(): boolean;
   setShowCountdownInTitle(enabled: boolean): void;
+  getSoundEnabled(): boolean;
+  setSoundEnabled(enabled: boolean): void;
+  getPushPromptDismissedAt(): number | null;
+  setPushPromptDismissedAt(ms: number | null): void;
   getNotificationLog(): LocalDeliveryLogEntry[];
   appendNotificationLog(entry: Omit<LocalDeliveryLogEntry, "id">): LocalDeliveryLogEntry[];
   getPrevContestStatuses(): Record<string, PrevContestStatusItem>;
@@ -144,6 +148,8 @@ const KEYS = {
   palette: "cb-palette",
   theme: "cb-theme",
   showCountdownInTitle: "cb-show-countdown-title",
+  sound: "cb-sound",
+  pushPromptDismissedAt: "cb-push-prompt-dismissed-at",
   notifLog: "cb-notif-log",
   prevContestStatus: "cb-prev-contest-status",
 } as const;
@@ -395,6 +401,47 @@ export const localPrefs: PrefsAdapter = {
 
   setShowCountdownInTitle(enabled: boolean): void {
     writeJson(KEYS.showCountdownInTitle, Boolean(enabled));
+  },
+
+  getSoundEnabled(): boolean {
+    if (typeof window === "undefined") return false;
+    try {
+      return window.localStorage.getItem(KEYS.sound) === "true";
+    } catch {
+      return false;
+    }
+  },
+
+  setSoundEnabled(enabled: boolean): void {
+    if (typeof window === "undefined") return;
+    try {
+      window.localStorage.setItem(KEYS.sound, String(Boolean(enabled)));
+      notifyPrefsChange();
+    } catch {}
+  },
+
+  getPushPromptDismissedAt(): number | null {
+    if (typeof window === "undefined") return null;
+    try {
+      const raw = window.localStorage.getItem(KEYS.pushPromptDismissedAt);
+      if (!raw) return null;
+      const n = Number(raw);
+      return Number.isFinite(n) && n > 0 ? n : null;
+    } catch {
+      return null;
+    }
+  },
+
+  setPushPromptDismissedAt(ms: number | null): void {
+    if (typeof window === "undefined") return;
+    try {
+      if (ms === null) {
+        window.localStorage.removeItem(KEYS.pushPromptDismissedAt);
+      } else {
+        window.localStorage.setItem(KEYS.pushPromptDismissedAt, String(Math.floor(ms)));
+      }
+      notifyPrefsChange();
+    } catch {}
   },
 
   getNotificationLog(): LocalDeliveryLogEntry[] {

@@ -110,7 +110,7 @@ export default function HeroCard({
               <Link
                 href={`/contests/${slug}`}
                 transitionTypes={["nav-forward"]}
-                className="hero-title-link inline-flex items-baseline gap-1.5 hover:text-[var(--accent-primary)] transition-colors"
+                className="hero-title-link inline-flex items-baseline gap-1.5 max-w-full break-words hover:text-[var(--accent-primary)] transition-colors"
               >
                 <span>{contest.name}</span>
                 <ArrowUpRight

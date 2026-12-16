@@ -30,17 +30,17 @@ import {
   findContestBySlug,
 } from "@/lib/contest-slug";
 import { calibrateServerClock, useNow } from "@/lib/now";
-import { PREFS_CHANGE_EVENT, canNotifyContest, localPrefs } from "@/lib/prefs";
+import { PREFS_CHANGE_EVENT } from "@/lib/prefs";
 import { computeTension } from "@/lib/motion";
+import { useClientPrefs } from "@/lib/use-contests";
 import {
-  detectTimezone,
   downloadICS,
   formatDisplayTime,
   formatDuration,
   getZoneAbbr,
   googleCalendarUrl,
-  normalizeTimezone,
 } from "@/lib/utils";
+import BackgroundAlertsPrompt from "./BackgroundAlertsPrompt";
 import BrandLogo from "./BrandLogo";
 import ContestMode from "./ContestMode";
 import CountdownDisplay from "./CountdownDisplay";
@@ -137,23 +137,13 @@ export default function ContestDetailClient({
     () => false
   );
 
-  const timezone = useSyncExternalStore(
-    subscribePrefs,
-    () => normalizeTimezone(localPrefs.getTimezone() ?? detectTimezone()),
-    () => "Asia/Kolkata"
-  );
+  const {
+    timezone,
+    notifScheduled: remindedSet,
+    scheduleNotification,
+  } = useClientPrefs();
 
   const theme = useSyncExternalStore(subscribePrefs, getThemeClient, () => "dark");
-
-  const remindersJson = useSyncExternalStore(
-    subscribePrefs,
-    () => JSON.stringify(localPrefs.getReminders()),
-    () => "[]"
-  );
-  const remindedSet = useMemo(
-    () => new Set(JSON.parse(remindersJson) as string[]),
-    [remindersJson]
-  );
 
   const allContests = useMemo(() => data?.contests ?? [], [data]);
   const resolvedContest = useMemo(() => {
@@ -186,24 +176,10 @@ export default function ContestDetailClient({
   }, [resolvedContest, nowMs]);
 
   const handleScheduleNotif = useCallback(
-    async (contest: Contest) => {
-      if (!canNotifyContest(contest)) return;
-      if (typeof window === "undefined" || !("Notification" in window)) {
-        localPrefs.toggleReminder(contest.id);
-        return;
-      }
-      let perm = Notification.permission;
-      if (perm === "default") perm = await Notification.requestPermission();
-      if (perm !== "granted") {
-        localPrefs.toggleReminder(contest.id);
-        return;
-      }
-      const next = localPrefs.toggleReminder(contest.id);
-      if (next.includes(contest.id)) {
-        setStrikeSeq((s) => s + 1);
-      }
+    (contest: Contest) => {
+      scheduleNotification(contest, () => setStrikeSeq((s) => s + 1));
     },
-    []
+    [scheduleNotification]
   );
 
   const tension = useMemo(() => {
@@ -239,6 +215,7 @@ export default function ContestDetailClient({
     >
       <div className="min-h-dvh flex flex-col relative">
         <LivingField tension={tension} />
+        <BackgroundAlertsPrompt mode="modal" />
 
         {focusOpen && resolvedContest && (
           <ContestMode
@@ -485,10 +462,10 @@ export default function ContestDetailClient({
 
               {/* Schedule details: User TZ + IST + Duration */}
               <section
-                className="grid grid-cols-1 sm:grid-cols-3 gap-3"
+                className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-stretch"
                 aria-label="Schedule details"
               >
-                <div className="detail-stat-card">
+                <div className="detail-stat-card h-full flex flex-col justify-between min-w-0">
                   <span className="detail-stat-label">
                     Your timezone ({userZoneAbbr})
                   </span>
@@ -500,7 +477,7 @@ export default function ContestDetailClient({
                   </p>
                 </div>
 
-                <div className="detail-stat-card">
+                <div className="detail-stat-card h-full flex flex-col justify-between min-w-0">
                   <span className="detail-stat-label">IST (Asia/Kolkata)</span>
                   <p className="detail-stat-value">
                     {formatDisplayTime(resolvedContest.startMs, "Asia/Kolkata")}
@@ -510,7 +487,7 @@ export default function ContestDetailClient({
                   </p>
                 </div>
 
-                <div className="detail-stat-card">
+                <div className="detail-stat-card h-full flex flex-col justify-between min-w-0">
                   <span className="detail-stat-label">Duration & Format</span>
                   <p className="detail-stat-value flex items-center gap-1.5">
                     <Clock size={14} aria-hidden="true" />
@@ -611,6 +588,7 @@ export default function ContestDetailClient({
             <nav className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1" aria-label="Footer links">
               <Link
                 href="/about"
+                prefetch={false}
                 style={{
                   color: "var(--text-muted)",
                   fontFamily: "var(--font-mono)",
@@ -622,6 +600,7 @@ export default function ContestDetailClient({
               </Link>
               <Link
                 href="/privacy"
+                prefetch={false}
                 style={{
                   color: "var(--text-muted)",
                   fontFamily: "var(--font-mono)",
@@ -633,6 +612,7 @@ export default function ContestDetailClient({
               </Link>
               <Link
                 href="/terms"
+                prefetch={false}
                 style={{
                   color: "var(--text-muted)",
                   fontFamily: "var(--font-mono)",

@@ -92,10 +92,13 @@ export default function TzPicker({ value, onChange }: TzPickerProps) {
   // Label shown in button
   const effectiveValue = normalizedValue === detectedTz ? "__auto__" : normalizedValue;
 
-  const buttonLabel =
+  const shortAbbr =
     effectiveValue === "__auto__"
-      ? `Auto (${getZoneAbbr(detectedTz)})`
+      ? getZoneAbbr(detectedTz)
       : getZoneAbbr(normalizedValue);
+
+  const isAuto = effectiveValue === "__auto__";
+  const buttonLabel = isAuto ? `Auto ${shortAbbr}` : shortAbbr;
 
   // Filtered zone list
   const q = query.toLowerCase().trim();
@@ -112,15 +115,18 @@ export default function TzPicker({ value, onChange }: TzPickerProps) {
   return (
     <div ref={pickerRef} style={{ position: "relative" }}>
       <button
-        className="btn-ghost"
+        className="btn-ghost whitespace-nowrap !px-2 sm:!px-2.5"
         onClick={handleToggle}
-        aria-label={`Timezone: ${buttonLabel}. Click to change.`}
+        aria-label={`${buttonLabel} timezone. Click to change.`}
         aria-haspopup="listbox"
         aria-expanded={open}
-        style={{ fontFamily: "var(--font-mono)", fontSize: "0.75rem", minWidth: 72, gap: 4 }}
+        style={{ fontFamily: "var(--font-mono)", fontSize: "0.75rem", gap: 4 }}
       >
         <Globe size={13} aria-hidden="true" />
-        <span>{buttonLabel}</span>
+        <span>
+          {isAuto && <span className="hidden sm:inline">Auto </span>}
+          {shortAbbr}
+        </span>
         <ChevronDown
           size={11}
           aria-hidden="true"

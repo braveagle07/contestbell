@@ -106,23 +106,24 @@ export default function PracticeBeforeList({
             return (
               <li
                 key={item.id}
-                className="p-3 rounded-md border flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                className="p-3 rounded-md border flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:min-h-[72px]"
                 style={{
                   borderColor: isPracticed ? "var(--live-border)" : "var(--border)",
                   background: "var(--bg-overlay)",
                 }}
               >
-                <div className="flex items-start gap-2.5 min-w-0">
+                <div className="flex items-center gap-2.5 min-w-0 flex-1">
                   <PlatformLogo platform={item.platform} size={28} />
-                  <div className="min-w-0">
+                  <div className="min-w-0 flex-1">
                     <p
-                      className="text-xs sm:text-sm font-semibold leading-snug"
+                      className="text-xs sm:text-sm font-semibold leading-snug truncate"
+                      title={item.title}
                       style={{ color: "var(--text-primary)", fontFamily: "var(--font-heading)" }}
                     >
                       {item.title}
                     </p>
                     <p
-                      className="text-[11px] font-mono mt-0.5 flex items-center gap-2 flex-wrap"
+                      className="text-[11px] font-mono mt-0.5 flex items-center gap-2 whitespace-nowrap overflow-hidden text-ellipsis"
                       style={{ color: "var(--text-muted)" }}
                     >
                       <span>{formatDateOnly(item.startMs, tz)}</span>
@@ -148,7 +149,7 @@ export default function PracticeBeforeList({
                   </div>
                 </div>
 
-                <div className="flex items-center gap-1.5 flex-wrap flex-shrink-0">
+                <div className="flex items-center gap-1.5 flex-wrap sm:flex-nowrap flex-shrink-0">
                   <a
                     href={item.contestUrl}
                     target="_blank"

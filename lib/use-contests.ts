@@ -3,6 +3,8 @@
 import { useCallback, useMemo, useSyncExternalStore } from "react";
 import useSWR from "swr";
 import type { ApiResponse, Contest } from "@/app/types";
+import { unlockBellAudio } from "@/lib/bell-audio";
+import { FIRST_REMINDER_PROMPT_EVENT } from "@/lib/notifications";
 import { calibrateServerClock, useNow } from "@/lib/now";
 import {
   DEFAULT_PALETTE,
@@ -299,10 +301,11 @@ export function useClientPrefs() {
 
   const toggleSound = useCallback(() => {
     const next = !soundOn;
-    try {
-      localStorage.setItem(STORAGE_SOUND, String(next));
-      notifyUiPrefs();
-    } catch {}
+    localPrefs.setSoundEnabled(next);
+    notifyUiPrefs();
+    if (next) {
+      void unlockBellAudio();
+    }
     if (auth.user) {
       void auth.updateCloudProfile({ sound_enabled: next });
     }
@@ -348,44 +351,19 @@ export function useClientPrefs() {
         return;
       }
 
+      const wasFirstReminder = notifScheduled.size === 0;
       const chosenOffsets =
         overrideOffsets && overrideOffsets.length > 0 ? overrideOffsets : defaultOffsets;
 
       await auth.upsertCloudReminder(contest, chosenOffsets, timezone);
       onBellStrike?.();
 
-      if (typeof window === "undefined" || !("Notification" in window)) {
-        onStatus?.(
-          "Reminder saved. Browser alerts are unavailable here — in-app alerts fire while ContestBell is open, and .ics exports always work."
-        );
-        return;
-      }
-
-      let perm = Notification.permission;
-      if (perm === "default") {
-        try {
-          perm = await Notification.requestPermission();
-        } catch {
-          perm = "denied";
-        }
-      }
-
-      if (perm === "denied") {
-        onStatus?.(
-          "Reminder saved. Notifications are blocked in your browser settings — in-app alerts still work while open, and .ics exports always work."
-        );
-        return;
-      }
-
-      if (perm !== "granted") {
-        onStatus?.(
-          "Reminder saved. Alerts only fire while ContestBell is open; export .ics or Calendar for offline alerts."
-        );
-        return;
+      if (wasFirstReminder && typeof window !== "undefined") {
+        window.dispatchEvent(new CustomEvent(FIRST_REMINDER_PROMPT_EVENT));
       }
 
       onStatus?.(
-        "Reminder set. Alerts fire while ContestBell is open; Calendar/.ics exports always work."
+        "Reminder saved. Alerts fire while ContestBell is open; Calendar/.ics exports always work."
       );
     },
     [auth, defaultOffsets, notifScheduled, timezone]

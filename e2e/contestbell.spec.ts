@@ -1743,3 +1743,223 @@ test.describe("ContestBell production E2E", () => {
     }
   });
 });
+
+test.describe("Bell sound, notification permission UX, and multi-viewport card alignment", () => {
+  test("verifies sw.js push options, settings sound copy & status badge, equal card heights, and zero overflow across 390/768/1024/1440", async ({
+    browser,
+  }) => {
+    // 1. SW options + Settings copy + Blocked/Unsupported notification states
+    const settingsCtx = await browser.newContext({
+      viewport: { width: 1440, height: 900 },
+      timezoneId: "Asia/Kolkata",
+    });
+    const sPage = await settingsCtx.newPage();
+    await sPage.clock.install({ time: BASE_NOW });
+    await sPage.addInitScript(() => {
+      window.localStorage.setItem("cb-theme", "dark");
+      window.localStorage.setItem("cb-palette", "copper");
+      window.localStorage.setItem("cb-tz-2", "Asia/Kolkata");
+      class DeniedNotification {
+        static permission: NotificationPermission = "denied";
+        static async requestPermission(): Promise<NotificationPermission> {
+          return "denied";
+        }
+      }
+      Object.defineProperty(window, "Notification", {
+        value: DeniedNotification,
+        configurable: true,
+      });
+    });
+    await mockApi(sPage, () => ({
+      contests: buildDefaultFixtures(),
+      serverTime: BASE_NOW,
+      cachedAt: new Date(BASE_NOW).toISOString(),
+      status: { primary: "ok", supplemental: "ok" },
+    }));
+    const sDiag = attachDiagnostics(sPage);
+
+    const swRes = await sPage.request.get("/sw.js");
+    expect(swRes.status()).toBe(200);
+    const swBody = await swRes.text();
+    const swCode = swBody.replace(/\/\/[^\n]*/g, "");
+    expect(swCode).toContain("vibrate: [200, 100, 200]");
+    expect(swCode).toContain("requireInteraction: false");
+    expect(swCode).toContain("silent: false");
+    expect(swCode).not.toMatch(/silent:\s*true/);
+
+    await sPage.goto("/settings", { waitUntil: "networkidle" });
+    await expect(sPage.locator("body")).toContainText(
+      "Bell sound plays while ContestBell is open. When closed, your device's notification sound is used."
+    );
+    await expect(sPage.getByTestId("settings-notif-status")).toHaveText("Blocked");
+    await expect(sPage.locator("body")).toContainText(
+      "Click the lock or site-settings icon in your address bar"
+    );
+
+    // Equal height check for palette cards in the same visual row at 1440px
+    const paletteRowDiffs = await sPage.evaluate(() => {
+      const cards = Array.from(
+        document.querySelectorAll<HTMLElement>('[aria-label="Color palette"] button.detail-stat-card')
+      );
+      const byTop = new Map<number, number[]>();
+      for (const el of cards) {
+        const r = el.getBoundingClientRect();
+        const top = Math.round(r.top / 4) * 4;
+        byTop.set(top, [...(byTop.get(top) ?? []), r.height]);
+      }
+      return Array.from(byTop.values()).map((hs) => Math.max(...hs) - Math.min(...hs));
+    });
+    expect(paletteRowDiffs.length).toBeGreaterThan(0);
+    for (const diff of paletteRowDiffs) {
+      expect(diff, "Settings palette cards in same row have equal height").toBeLessThanOrEqual(2);
+    }
+
+    await sPage.goto("/profile", { waitUntil: "networkidle" });
+    const profileRowDiffs = await sPage.evaluate(() => {
+      const cards = Array.from(
+        document.querySelectorAll<HTMLElement>('[data-testid="profile-summary-grid"] > a')
+      );
+      const byTop = new Map<number, number[]>();
+      for (const el of cards) {
+        const r = el.getBoundingClientRect();
+        const top = Math.round(r.top / 4) * 4;
+        byTop.set(top, [...(byTop.get(top) ?? []), r.height]);
+      }
+      return Array.from(byTop.values()).map((hs) => Math.max(...hs) - Math.min(...hs));
+    });
+    expect(profileRowDiffs.length).toBeGreaterThan(0);
+    for (const diff of profileRowDiffs) {
+      expect(diff, "Profile summary cards in same row have equal height").toBeLessThanOrEqual(2);
+    }
+    await assertCleanPage(sPage, sDiag);
+    await settingsCtx.close();
+
+    // 2. Dashboard, detail, and reminders across 390, 768, 1024, 1440 in dark & light
+    const viewports = [
+      { width: 390, height: 844 },
+      { width: 768, height: 1024 },
+      { width: 1024, height: 900 },
+      { width: 1440, height: 900 },
+    ] as const;
+
+    for (const theme of ["dark", "light"] as const) {
+      for (const vp of viewports) {
+        const ctx = await browser.newContext({
+          viewport: { width: vp.width, height: vp.height },
+          timezoneId: "Asia/Kolkata",
+        });
+        const page = await ctx.newPage();
+        await page.clock.install({ time: BASE_NOW });
+        await page.addInitScript(
+          ({ t }) => {
+            window.localStorage.setItem("cb-theme", t);
+            window.localStorage.setItem("cb-palette", "copper");
+            window.localStorage.setItem("cb-tz-2", "Asia/Kolkata");
+          },
+          { t: theme }
+        );
+        await mockApi(page, () => ({
+          contests: buildDefaultFixtures(),
+          serverTime: BASE_NOW,
+          cachedAt: new Date(BASE_NOW).toISOString(),
+          status: { primary: "ok", supplemental: "ok" },
+        }));
+        const diag = attachDiagnostics(page);
+
+        await page.goto("/", { waitUntil: "networkidle" });
+        await expect(page.getByTestId("dashboard-stat-grid")).toBeVisible();
+
+        // Equal height check for top 3 stat cards and 4 quick-action buttons
+        const dashHeights = await page.evaluate(() => {
+          const statHs = Array.from(
+            document.querySelectorAll<HTMLElement>('[data-testid="dashboard-stat-grid"] > div')
+          ).map((el) => el.getBoundingClientRect().height);
+          const qaHs = Array.from(
+            document.querySelectorAll<HTMLElement>('[data-testid="quick-actions-grid"] > *')
+          ).map((el) => el.getBoundingClientRect().height);
+          const signInBtn = document.querySelector<HTMLElement>(
+            'header button[aria-label="Sign in with Google"]'
+          );
+          const signInHeight = signInBtn && signInBtn.offsetWidth > 0 ? signInBtn.getBoundingClientRect().height : 0;
+          const headerClipped = Array.from(
+            document.querySelectorAll<HTMLElement>("header button, header a")
+          )
+            .filter((el) => el.offsetWidth > 0 && el.offsetHeight > 0)
+            .some((el) => el.getBoundingClientRect().right > window.innerWidth + 1);
+          const ribbon = document.querySelector<HTMLElement>('[aria-label="Contest Timeline"]');
+          const cal = document.querySelector<HTMLElement>('[aria-label="Calendar mini-month"]');
+          const bottomDiff =
+            ribbon && cal && ribbon.offsetWidth > 0 && cal.offsetWidth > 0
+              ? Math.abs(ribbon.getBoundingClientRect().height - cal.getBoundingClientRect().height)
+              : 0;
+          return {
+            statDiff: statHs.length ? Math.max(...statHs) - Math.min(...statHs) : 0,
+            qaDiff: qaHs.length ? Math.max(...qaHs) - Math.min(...qaHs) : 0,
+            signInHeight,
+            headerClipped,
+            bottomDiff,
+          };
+        });
+
+        expect(dashHeights.statDiff, `${vp.width} ${theme} stat cards equal height`).toBeLessThanOrEqual(2);
+        expect(dashHeights.qaDiff, `${vp.width} ${theme} quick-actions equal height`).toBeLessThanOrEqual(2);
+        expect(dashHeights.headerClipped, `${vp.width} ${theme} no clipped header controls`).toBe(false);
+        if (vp.width >= 768) {
+          expect(dashHeights.signInHeight, `${vp.width} header Sign-in single line`).toBeLessThanOrEqual(42);
+        }
+        if (vp.width >= 1440) {
+          expect(dashHeights.bottomDiff, "1440 timeline and calendar equal height").toBeLessThanOrEqual(2);
+        }
+
+        await page.screenshot({
+          path: path.join(SCREENS_DIR, `after-home-${vp.width}-${theme}.png`),
+        });
+        await assertCleanPage(page, diag);
+
+        if (vp.width === 390 || vp.width === 1440) {
+          const heroHref = await page
+            .locator("a.hero-title-link")
+            .first()
+            .getAttribute("href");
+          expect(heroHref).toBeTruthy();
+          await page.goto(heroHref!, { waitUntil: "networkidle" });
+
+          await expect(page.getByLabel("Schedule details")).toBeVisible();
+          const detailCheck = await page.evaluate(() => {
+            const schedHs = Array.from(
+              document.querySelectorAll<HTMLElement>('[aria-label="Schedule details"] > div')
+            ).map((el) => el.getBoundingClientRect().height);
+            const prevHs = Array.from(
+              document.querySelectorAll<HTMLElement>('[aria-label="Previous contests for practice"] ul > li')
+            ).map((el) => el.getBoundingClientRect().height);
+            return {
+              schedDiff: schedHs.length ? Math.max(...schedHs) - Math.min(...schedHs) : 0,
+              prevDiff: prevHs.length ? Math.max(...prevHs) - Math.min(...prevHs) : 0,
+              overflow: document.documentElement.scrollWidth - window.innerWidth,
+            };
+          });
+          expect(detailCheck.overflow, `${vp.width} detail overflow`).toBeLessThanOrEqual(0);
+          if (vp.width === 1440) {
+            expect(detailCheck.schedDiff, "1440 schedule cards equal height").toBeLessThanOrEqual(2);
+            expect(detailCheck.prevDiff, "1440 previous contest rows equal height").toBeLessThanOrEqual(2);
+          }
+          await page.screenshot({
+            path: path.join(SCREENS_DIR, `after-detail-${vp.width}-${theme}.png`),
+          });
+
+          await page.goto("/reminders", { waitUntil: "networkidle" });
+          const remOverflow = await page.evaluate(
+            () => document.documentElement.scrollWidth - window.innerWidth
+          );
+          expect(remOverflow, `${vp.width} reminders overflow`).toBeLessThanOrEqual(0);
+          await page.screenshot({
+            path: path.join(SCREENS_DIR, `after-reminders-${vp.width}-${theme}.png`),
+          });
+          await assertCleanPage(page, diag);
+        }
+
+        await ctx.close();
+      }
+    }
+  });
+});

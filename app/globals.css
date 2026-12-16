@@ -661,11 +661,15 @@ body {
 .contest-row {
   position: relative;
   display: grid;
-  grid-template-columns: 3fr 2fr 2fr 1fr auto;
+  grid-template-columns: var(
+    --timetable-cols,
+    minmax(0, 2.7fr) minmax(112px, 1.35fr) minmax(108px, 1.35fr) minmax(76px, 0.85fr) 176px
+  );
   gap: 0;
   align-items: center;
   border-top: 1px solid var(--border);
   padding: 12px 0;
+  min-height: 70px;
   transition: background 0.15s ease, border-color 0.15s ease;
   cursor: pointer;
 }
@@ -1258,25 +1262,35 @@ body {
 /* ─── Timetable header ────────────────────────────────────────────────────────  */
 .timetable-header {
   display: grid;
-  grid-template-columns: 3fr 2fr 2fr 1fr auto;
+  grid-template-columns: var(
+    --timetable-cols,
+    minmax(0, 2.7fr) minmax(112px, 1.35fr) minmax(108px, 1.35fr) minmax(76px, 0.85fr) 176px
+  );
   gap: 0;
-  padding: 6px 0;
+  align-items: center;
+  padding: 8px 0;
   border-top: 1px solid var(--border);
   border-bottom: 1px solid var(--border);
 }
 
 .th-cell {
-  font-family: var(--font-ui);
+  font-family: var(--font-mono);
   font-size: 0.6875rem;
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.08em;
   color: var(--text-muted);
-  padding: 0 8px;
+  padding: 0 12px;
+  white-space: nowrap;
 }
 
 .th-cell:first-child {
   padding-left: 0;
+}
+
+.th-cell:last-child {
+  padding-right: 0;
+  text-align: right;
 }
 
 .th-cell:last-child {
@@ -2178,40 +2192,52 @@ body {
   }
 }
 
+@media (min-width: 1024px) {
+  .timetable-header,
+  .contest-row {
+    --timetable-cols: minmax(0, 3fr) minmax(128px, 1.4fr) minmax(118px, 1.3fr) minmax(84px, 0.85fr) 180px;
+  }
+}
+
 /* Columns within timetable row */
 .row-name {
-  padding: 0;
+  padding: 0 8px 0 0;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
   min-width: 0;
 }
 
 .row-time {
-  padding: 0 16px;
+  padding: 0 12px;
   font-family: var(--font-mono);
   font-size: 0.8125rem;
   color: var(--text-secondary);
+  white-space: nowrap;
 }
 
 .row-countdown {
-  padding: 0 16px;
+  padding: 0 12px;
   font-family: var(--font-mono);
   font-size: 0.8125rem;
+  white-space: nowrap;
 }
 
 .row-duration {
-  padding: 0 16px;
+  padding: 0 12px;
   font-family: var(--font-mono);
   font-size: 0.75rem;
   color: var(--text-muted);
+  white-space: nowrap;
 }
 
 .row-actions {
   padding: 0;
   display: flex;
   align-items: center;
+  justify-content: flex-end;
   gap: 4px;
+  flex-shrink: 0;
 }
 
 .row-platform {

@@ -333,14 +333,14 @@ export default function ProfilePage() {
           subtitle="Jump straight to where each preference or saved list is managed."
           ariaLabel="Workspace storage summary"
         >
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3 items-stretch" data-testid="profile-summary-grid">
             {summaryRows.map((row) => {
               const Icon = row.icon;
               return (
                 <Link
                   key={row.label}
                   href={row.href}
-                  className="detail-stat-card flex items-center justify-between gap-3 hover:border-[var(--border-hover)] transition-colors"
+                  className="detail-stat-card h-full flex items-center justify-between gap-3 hover:border-[var(--border-hover)] transition-colors"
                 >
                   <div className="flex items-center gap-3 min-w-0">
                     <span

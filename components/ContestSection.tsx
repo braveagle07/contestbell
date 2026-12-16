@@ -114,24 +114,12 @@ export default function ContestSectionComponent({
 
       {/* Timetable header — desktop only */}
       {contests.length > 0 && (
-        <div
-          className="timetable-header timetable-view"
-          style={{
-            display: undefined,
-            gridTemplateColumns: "3fr 2fr 2fr 1fr auto",
-            padding: "8px 0",
-            fontSize: "0.6875rem",
-            fontFamily: "var(--font-mono)",
-            color: "var(--text-muted)",
-            textTransform: "uppercase",
-            letterSpacing: "0.08em",
-          }}
-        >
-          <span>Contest</span>
-          <span style={{ padding: "0 16px" }}>Start</span>
-          <span style={{ padding: "0 16px" }}>Countdown</span>
-          <span style={{ padding: "0 16px" }}>Duration</span>
-          <span style={{ padding: "0 4px" }}>Actions</span>
+        <div className="timetable-header timetable-view">
+          <span className="th-cell">Contest</span>
+          <span className="th-cell">Start</span>
+          <span className="th-cell">Countdown</span>
+          <span className="th-cell">Duration</span>
+          <span className="th-cell">Actions</span>
         </div>
       )}
 

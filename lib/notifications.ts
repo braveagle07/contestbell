@@ -1,4 +1,5 @@
 import type { Contest } from "@/app/types";
+import { playBellChime } from "@/lib/bell-audio";
 import { contestToSlug } from "@/lib/contest-slug";
 import {
   REMINDER_OFFSET_MS,
@@ -10,6 +11,72 @@ import { formatDisplayTime, getZoneAbbr } from "@/lib/utils";
 export const INAPP_ALERTS_KEY = "cb-inapp-alerts";
 export const FIRED_REMINDERS_KEY = "cb-fired-reminders";
 export const NOTIF_INBOX_EVENT = "cb-notif-inbox-change";
+export const FIRST_REMINDER_PROMPT_EVENT = "cb-first-reminder-prompt";
+export const PUSH_PROMPT_COOLDOWN_MS = 7 * 24 * 60 * 60 * 1000;
+
+export type NotificationStatusLabel = "On" | "Off" | "Blocked" | "Unsupported";
+
+export interface NotificationStatusResult {
+  state: NotificationStatusLabel;
+  reason:
+    | "subscribed"
+    | "blocked"
+    | "ios_home_screen"
+    | "browser_unsupported"
+    | "not_configured"
+    | "ready_off";
+}
+
+export function getNotificationStatusState(input: {
+  permission: NotificationPermission | "unsupported";
+  supported: boolean;
+  needsIosHomeScreenInstall: boolean;
+  vapidConfigured: boolean;
+  hasSubscription: boolean;
+}): NotificationStatusResult {
+  if (input.permission === "denied") {
+    return { state: "Blocked", reason: "blocked" };
+  }
+  if (input.needsIosHomeScreenInstall) {
+    return { state: "Unsupported", reason: "ios_home_screen" };
+  }
+  if (!input.supported) {
+    return { state: "Unsupported", reason: "browser_unsupported" };
+  }
+  if (!input.vapidConfigured) {
+    return { state: "Unsupported", reason: "not_configured" };
+  }
+  if (input.permission === "granted" && input.hasSubscription) {
+    return { state: "On", reason: "subscribed" };
+  }
+  return { state: "Off", reason: "ready_off" };
+}
+
+export function shouldShowBackgroundAlertsPrompt(input: {
+  isSignedIn: boolean;
+  hasReminder: boolean;
+  isOnRemindersPage: boolean;
+  permission: NotificationPermission | "unsupported";
+  supported: boolean;
+  needsIosHomeScreenInstall: boolean;
+  vapidConfigured: boolean;
+  hasSubscription: boolean;
+  dismissedAtMs: number | null;
+  nowMs: number;
+}): boolean {
+  if (!input.isSignedIn) return false;
+  if (input.permission === "granted" || input.permission === "denied") return false;
+  if (input.hasSubscription) return false;
+  if (!input.supported && !input.needsIosHomeScreenInstall) return false;
+  if (!input.vapidConfigured && !input.needsIosHomeScreenInstall) return false;
+  if (
+    input.dismissedAtMs !== null &&
+    input.nowMs - input.dismissedAtMs < PUSH_PROMPT_COOLDOWN_MS
+  ) {
+    return false;
+  }
+  return Boolean(input.isOnRemindersPage || input.hasReminder);
+}
 
 /** Allow a 15-minute window past the scheduled trigger time so reloads slightly after trigger still catch it without firing hours-old slots. */
 export const REMINDER_FIRE_WINDOW_MS = 15 * 60 * 1000;
@@ -239,7 +306,10 @@ export function getBrowserNotificationPermission(): NotificationPermission | "un
   return Notification.permission;
 }
 
-export async function sendTestBrowserNotification(timezone: string): Promise<{
+export async function sendTestBrowserNotification(
+  timezone: string,
+  options?: { soundOn?: boolean }
+): Promise<{
   ok: boolean;
   permission: NotificationPermission | "unsupported";
   message: string;
@@ -252,14 +322,7 @@ export async function sendTestBrowserNotification(timezone: string): Promise<{
     };
   }
 
-  let perm = Notification.permission;
-  if (perm === "default") {
-    try {
-      perm = await Notification.requestPermission();
-    } catch {
-      perm = "denied";
-    }
-  }
+  const perm = Notification.permission;
 
   if (perm === "denied") {
     return {
@@ -273,7 +336,7 @@ export async function sendTestBrowserNotification(timezone: string): Promise<{
     return {
       ok: false,
       permission: perm,
-      message: "Notification permission was dismissed. Click again when ready to allow alerts.",
+      message: "Click Enable alerts above to turn on browser notifications first.",
     };
   }
 
@@ -286,6 +349,10 @@ export async function sendTestBrowserNotification(timezone: string): Promise<{
     icon: "/logos/brand/icon-192.png",
     tag: `contestbell-test-${Date.now()}`,
   });
+
+  if (options?.soundOn ?? true) {
+    void playBellChime({ respectMute: true });
+  }
 
   appendInAppAlert({
     id: `test-${Date.now()}`,

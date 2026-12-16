@@ -32,11 +32,15 @@ self.addEventListener("push", (event) => {
   }
 
   // Immediate showNotification is mandatory across browsers and iOS Safari Home Screen PWAs
+  // Never set silent:true so OS plays its default notification sound when app is closed.
   event.waitUntil(
     self.registration.showNotification(payload.title, {
       body: payload.body,
       icon: "/logos/brand/icon-192.png",
       badge: "/logos/brand/icon-192.png",
+      vibrate: [200, 100, 200],
+      requireInteraction: false,
+      silent: false,
       tag: payload.tag,
       renotify: false,
       data: { url: payload.url },

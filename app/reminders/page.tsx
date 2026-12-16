@@ -22,6 +22,7 @@ import {
 } from "@/lib/prefs";
 import {
   getBrowserNotificationPermission,
+  getNotificationStatusState,
   sendTestBrowserNotification,
 } from "@/lib/notifications";
 import {
@@ -34,6 +35,7 @@ import { useAuth } from "@/lib/supabase/auth-context";
 import { useClientPrefs, useContestData } from "@/lib/use-contests";
 import { downloadICS, formatDisplayTime, formatDuration, googleCalendarUrl } from "@/lib/utils";
 import AppShell from "@/components/AppShell";
+import BackgroundAlertsPrompt from "@/components/BackgroundAlertsPrompt";
 import CountdownDisplay from "@/components/CountdownDisplay";
 import { PageHeader, Section } from "@/components/LayoutPrimitives";
 import PlatformLogo from "@/components/PlatformLogo";
@@ -49,6 +51,7 @@ export default function RemindersPage() {
     getContestOffsets,
     toggleContestOffset,
     notificationLog,
+    soundOn,
     scheduleNotification,
   } = useClientPrefs();
   const auth = useAuth();
@@ -83,7 +86,7 @@ export default function RemindersPage() {
   const handleSendTestNotification = async () => {
     setTestNotifMsg(null);
     if (!auth.user) return;
-    const res = await sendTestBrowserNotification(timezone);
+    const res = await sendTestBrowserNotification(timezone, { soundOn });
     setPermState(res.permission);
     setTestNotifMsg(res.message);
   };
@@ -162,16 +165,15 @@ export default function RemindersPage() {
             ? "on"
             : "off";
 
-  const backgroundPushBadge =
-    backgroundPushState === "on"
-      ? "On"
-      : backgroundPushState === "blocked"
-        ? "Blocked"
-        : backgroundPushState === "unsupported"
-          ? "Unsupported"
-          : backgroundPushState === "not_configured"
-            ? "Not configured"
-            : "Off";
+  const notifStatus = getNotificationStatusState({
+    permission: resolvedPerm,
+    supported: pushSupport.supported,
+    needsIosHomeScreenInstall: pushSupport.needsIosHomeScreenInstall,
+    vapidConfigured: pushSupport.vapidConfigured,
+    hasSubscription: effectiveHasLocalPushSub || auth.pushEndpointCount > 0,
+  });
+
+  const backgroundPushBadge = mounted ? notifStatus.state : "Off";
 
   const isSignedIn = Boolean(auth.user);
 
@@ -240,6 +242,16 @@ export default function RemindersPage() {
         </div>
       ) : (
         <>
+          <BackgroundAlertsPrompt
+            mode="inline"
+            hasLocalSub={effectiveHasLocalPushSub}
+            onEnabled={() => {
+              setHasLocalPushSub(true);
+              setPermState("granted");
+              setPushStatusMsg("Background notifications are on for this device.");
+            }}
+          />
+
           {/* Two columns on desktop (~65% left / ~35% right), single column on mobile */}
           <div className="grid grid-cols-1 lg:grid-cols-[1.85fr_1fr] gap-6 items-start">
         {/* LEFT COLUMN: Scheduled contests */}
@@ -277,7 +289,8 @@ export default function RemindersPage() {
                         <div className="min-w-0">
                           <Link
                             href={`/contests/${contestToSlug(c)}`}
-                            className="text-sm font-semibold hover:underline block"
+                            className="text-sm font-semibold hover:underline block line-clamp-2"
+                            title={c.name}
                             style={{ fontFamily: "var(--font-heading)", color: "var(--text-primary)" }}
                           >
                             {c.name}
@@ -440,7 +453,8 @@ export default function RemindersPage() {
                 <span>Browser &amp; phone alerts</span>
               </h2>
               <span
-                className="text-[11px] font-medium px-2 py-0.5 rounded border"
+                className="text-[11px] font-medium px-2 py-0.5 rounded border whitespace-nowrap"
+                data-testid="reminders-notif-status"
                 style={{
                   borderColor: backgroundPushState === "on" ? "var(--live-border)" : "var(--border)",
                   background: backgroundPushState === "on" ? "var(--live-bg)" : "var(--bg-overlay)",
@@ -517,7 +531,23 @@ export default function RemindersPage() {
                 </button>
               )}
 
-              {backgroundPushState === "unsupported" && (
+              {backgroundPushState === "unsupported" && pushSupport.needsIosHomeScreenInstall && (
+                <div
+                  className="w-full p-3 rounded-md border text-xs space-y-1.5"
+                  style={{ borderColor: "var(--border)", background: "var(--bg-overlay)", color: "var(--text-secondary)" }}
+                >
+                  <p className="font-semibold" style={{ color: "var(--text-primary)" }}>
+                    Add ContestBell to your Home Screen
+                  </p>
+                  <ol className="pl-4 list-decimal space-y-1 leading-relaxed" style={{ color: "var(--text-muted)" }}>
+                    <li>Tap <strong>Share</strong> in Safari, then choose <strong>Add to Home Screen</strong>.</li>
+                    <li>Open <strong>ContestBell</strong> from your Home Screen icon.</li>
+                    <li>Return here and tap <strong>Enable alerts</strong>.</li>
+                  </ol>
+                </div>
+              )}
+
+              {backgroundPushState === "unsupported" && !pushSupport.needsIosHomeScreenInstall && (
                 <button
                   type="button"
                   disabled
@@ -525,17 +555,13 @@ export default function RemindersPage() {
                   aria-label="Background alerts unsupported in this browser"
                 >
                   <BellRing size={13} aria-hidden="true" />
-                  <span>
-                    {pushSupport.needsIosHomeScreenInstall
-                      ? "Add to Home Screen first (iPhone)"
-                      : "Unsupported in this browser"}
-                  </span>
+                  <span>Unsupported in this browser</span>
                 </button>
               )}
 
               {backgroundPushState === "blocked" && (
-                <p className="text-xs font-medium" style={{ color: "var(--danger-text, #E5646B)" }}>
-                  Blocked — allow notifications for this site in your browser settings, then reload.
+                <p className="text-xs font-medium leading-relaxed" style={{ color: "var(--danger-text, #E5646B)" }}>
+                  How to unblock: Click the lock or site-settings icon in your browser&apos;s address bar, allow Notifications for this site, then reload.
                 </p>
               )}
 
@@ -558,7 +584,7 @@ export default function RemindersPage() {
                   onClick={() => void handleEnableWebPush()}
                 >
                   <BellRing size={13} aria-hidden="true" />
-                  <span>{pushLoading ? "Turning on..." : "Enable background alerts"}</span>
+                  <span>{pushLoading ? "Turning on..." : "Enable alerts"}</span>
                 </button>
               )}
 
@@ -584,7 +610,7 @@ export default function RemindersPage() {
                 <li>Open ContestBell in <strong>Safari</strong> (iOS 16.4 or newer).</li>
                 <li>Tap the <strong>Share</strong> button, then tap <strong>Add to Home Screen</strong> &rarr; <strong>Add</strong>.</li>
                 <li>Close Safari and launch <strong>ContestBell</strong> from your Home Screen icon.</li>
-                <li>Open <strong>My Reminders</strong> here and tap <strong>Enable background alerts</strong>.</li>
+                <li>Open <strong>My Reminders</strong> here and tap <strong>Enable alerts</strong>.</li>
               </ol>
             </details>
           </section>

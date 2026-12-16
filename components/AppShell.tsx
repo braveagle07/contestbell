@@ -32,6 +32,7 @@ import { useAuth } from "@/lib/supabase/auth-context";
 import { applyThemeWithTransition, useClientPrefs } from "@/lib/use-contests";
 import { getZoneAbbr } from "@/lib/utils";
 import BrandLogo from "./BrandLogo";
+import BackgroundAlertsPrompt from "./BackgroundAlertsPrompt";
 import CommandPalette from "./CommandPalette";
 import NotificationBellDropdown from "./NotificationBellDropdown";
 import TzPicker from "./TzPicker";
@@ -200,7 +201,7 @@ export default function AppShell({
       {/* Main Column: Top Bar + Page Body + Footer */}
       <div className="app-main-col">
         <header className="site-header" role="banner">
-          <div className="container flex items-center gap-2 sm:gap-3 safe-x" style={{ height: 56 }}>
+          <div className="container flex items-center gap-1.5 sm:gap-3 safe-x !px-3 sm:!px-4" style={{ height: 56 }}>
             {/* Mobile-only brand mark (desktop renders BrandLogo inside sidebar header) */}
             <Link
               href="/"
@@ -210,19 +211,19 @@ export default function AppShell({
               <BrandLogo variant="header" strikeSeq={strikeSeq} />
             </Link>
 
-            {/* Top Search / Command Palette Trigger */}
+            {/* Top Search / Command Palette Trigger (desktop >=1024px) */}
             <button
               type="button"
-              className="btn-ghost hidden sm:inline-flex items-center gap-2 min-w-[200px] lg:min-w-[260px] justify-between"
+              className="btn-ghost hidden lg:inline-flex items-center gap-2 min-w-[220px] xl:min-w-[260px] flex-1 max-w-[280px] justify-between"
               onClick={() => setCmdOpen(true)}
               style={{ fontFamily: "var(--font-mono)", fontSize: "0.75rem" }}
             >
-              <span className="inline-flex items-center gap-2 truncate">
-                <Search size={13} aria-hidden="true" />
-                <span>Search contests, platforms…</span>
+              <span className="inline-flex items-center gap-2 min-w-0">
+                <Search size={13} className="flex-shrink-0" aria-hidden="true" />
+                <span className="truncate">Search contests, platforms…</span>
               </span>
               <span
-                className="text-[10px] px-1.5 py-0.5 rounded"
+                className="text-[10px] px-1.5 py-0.5 rounded whitespace-nowrap flex-shrink-0"
                 style={{
                   background: "var(--bg-overlay)",
                   color: "var(--text-muted)",
@@ -235,9 +236,10 @@ export default function AppShell({
 
             <button
               type="button"
-              className="btn-icon sm:hidden"
+              className="btn-icon lg:hidden flex-shrink-0"
               onClick={() => setCmdOpen(true)}
-              aria-label="Search and commands"
+              aria-label="Search contests and commands"
+              title="Search (Ctrl K)"
             >
               <Search size={14} />
             </button>
@@ -245,7 +247,7 @@ export default function AppShell({
             {liveCount > 0 && mounted && (
               <span
                 role="status"
-                className="status-pill ok hidden md:inline-flex"
+                className="status-pill ok hidden xl:inline-flex flex-shrink-0"
                 aria-live="polite"
                 aria-label={`${liveCount} contest${liveCount > 1 ? "s" : ""} live now`}
               >
@@ -254,9 +256,9 @@ export default function AppShell({
               </span>
             )}
 
-            <div style={{ flex: 1 }} />
+            <div style={{ flex: 1, minWidth: 4 }} />
 
-            <div className="flex items-center gap-1.5 sm:gap-2">
+            <div className="flex items-center gap-1 sm:gap-2 flex-shrink-0">
               {mounted && <TzPicker value={timezone} onChange={setTimezone} />}
 
               <button
@@ -274,7 +276,7 @@ export default function AppShell({
               {onRefresh && (
                 <button
                   type="button"
-                  className="btn-icon"
+                  className="btn-icon hidden sm:inline-flex"
                   onClick={onRefresh}
                   disabled={isRefreshing}
                   aria-label="Refresh contests"
@@ -344,7 +346,7 @@ export default function AppShell({
               ) : (
                 <button
                   type="button"
-                  className="btn-ghost !text-xs hidden sm:inline-flex"
+                  className="btn-ghost !text-xs hidden sm:inline-flex whitespace-nowrap flex-shrink-0"
                   onClick={() => void auth.signInWithGoogle(pathname)}
                   aria-label="Sign in with Google"
                 >
@@ -451,6 +453,7 @@ export default function AppShell({
             <nav className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1" aria-label="Footer links">
               <Link
                 href="/about"
+                prefetch={false}
                 style={{
                   color: "var(--text-muted)",
                   fontFamily: "var(--font-mono)",
@@ -462,6 +465,7 @@ export default function AppShell({
               </Link>
               <Link
                 href="/privacy"
+                prefetch={false}
                 style={{
                   color: "var(--text-muted)",
                   fontFamily: "var(--font-mono)",
@@ -473,6 +477,7 @@ export default function AppShell({
               </Link>
               <Link
                 href="/terms"
+                prefetch={false}
                 style={{
                   color: "var(--text-muted)",
                   fontFamily: "var(--font-mono)",
@@ -486,6 +491,9 @@ export default function AppShell({
           </div>
         </footer>
       </div>
+
+      {/* First-reminder background alerts opt-in modal (signed-in only) */}
+      <BackgroundAlertsPrompt mode="modal" />
 
       {/* Mobile Bottom Navigation Drawer + Bar (< 1024px) */}
       {mobileMoreOpen && (

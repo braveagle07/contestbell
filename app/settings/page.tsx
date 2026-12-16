@@ -1,8 +1,15 @@
 "use client";
 
+import { useEffect, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
-import { Check, Moon, Palette, Sun, Volume2, VolumeX } from "lucide-react";
+import { BellRing, Check, Moon, Palette, Sun, Volume2, VolumeX } from "lucide-react";
 import type { PaletteId } from "@/lib/prefs";
+import {
+  getBrowserNotificationPermission,
+  getNotificationStatusState,
+} from "@/lib/notifications";
+import { detectPushSupport, hasActivePushSubscription } from "@/lib/push";
+import { useAuth } from "@/lib/supabase/auth-context";
 import { applyThemeWithTransition, useClientPrefs, useContestData } from "@/lib/use-contests";
 import AppShell from "@/components/AppShell";
 import { PageHeader, Section } from "@/components/LayoutPrimitives";
@@ -101,6 +108,43 @@ export default function SettingsPage() {
     showCountdownInTitle,
     setShowCountdownInTitle,
   } = useClientPrefs();
+  const auth = useAuth();
+  const [hasLocalPushSub, setHasLocalPushSub] = useState(false);
+
+  useEffect(() => {
+    if (!auth.user) return;
+    let active = true;
+    void hasActivePushSubscription().then((subActive) => {
+      if (active) setHasLocalPushSub(subActive);
+    });
+    return () => {
+      active = false;
+    };
+  }, [auth.user]);
+
+  const pushSupportJson = useSyncExternalStore(
+    () => () => {},
+    () => JSON.stringify(detectPushSupport()),
+    () =>
+      JSON.stringify({
+        supported: false,
+        vapidConfigured: false,
+        isIos: false,
+        isStandalone: false,
+        needsIosHomeScreenInstall: false,
+        permission: "unsupported",
+      })
+  );
+  const pushSupport = JSON.parse(pushSupportJson) as ReturnType<typeof detectPushSupport>;
+  const resolvedPerm = mounted ? getBrowserNotificationPermission() : "default";
+  const notifStatus = getNotificationStatusState({
+    permission: resolvedPerm,
+    supported: pushSupport.supported,
+    needsIosHomeScreenInstall: pushSupport.needsIosHomeScreenInstall,
+    vapidConfigured: pushSupport.vapidConfigured,
+    hasSubscription:
+      Boolean(auth.user) && (hasLocalPushSub || auth.pushEndpointCount > 0),
+  });
 
   return (
     <AppShell
@@ -130,7 +174,7 @@ export default function SettingsPage() {
                   type="button"
                   onClick={() => setPalette(opt.id)}
                   aria-pressed={active}
-                  className="detail-stat-card flex flex-col justify-between text-left transition-colors"
+                  className="detail-stat-card h-full flex flex-col justify-between text-left transition-colors"
                   style={{
                     borderColor: active ? "var(--accent-primary)" : "var(--border)",
                     background: active ? "var(--accent-glow)" : "var(--bg-raised)",
@@ -242,16 +286,16 @@ export default function SettingsPage() {
               {mounted && <TzPicker value={timezone} onChange={setTimezone} />}
             </div>
 
-            <div className="detail-stat-card flex items-center justify-between gap-4">
-              <div>
+            <div className="detail-stat-card flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="min-w-0">
                 <span className="detail-stat-label">In-tab Sound Alerts</span>
                 <p className="text-xs" style={{ color: "var(--text-muted)" }}>
-                  Play a gentle alert chime before confirmed contests start.
+                  Bell sound plays while ContestBell is open. When closed, your device&apos;s notification sound is used.
                 </p>
               </div>
               <button
                 type="button"
-                className={`chip ${soundOn ? "active" : ""}`}
+                className={`chip whitespace-nowrap flex-shrink-0 ${soundOn ? "active" : ""}`}
                 aria-pressed={soundOn}
                 onClick={toggleSound}
               >
@@ -260,8 +304,60 @@ export default function SettingsPage() {
               </button>
             </div>
 
-            <div className="detail-stat-card flex items-center justify-between gap-4">
-              <div>
+            <div className="detail-stat-card flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="min-w-0">
+                <div className="flex items-center gap-2 mb-0.5 flex-wrap">
+                  <span className="detail-stat-label !mb-0">Notifications</span>
+                  <span
+                    className="text-[11px] font-medium px-2 py-0.5 rounded border"
+                    data-testid="settings-notif-status"
+                    style={{
+                      borderColor:
+                        mounted && notifStatus.state === "On"
+                          ? "var(--live-border)"
+                          : "var(--border)",
+                      background:
+                        mounted && notifStatus.state === "On"
+                          ? "var(--live-bg)"
+                          : "var(--bg-overlay)",
+                      color:
+                        mounted && notifStatus.state === "On"
+                          ? "var(--live-text)"
+                          : mounted && notifStatus.state === "Blocked"
+                            ? "var(--danger-text, #E5646B)"
+                            : "var(--text-muted)",
+                    }}
+                  >
+                    {mounted ? notifStatus.state : "Off"}
+                  </span>
+                </div>
+                <p className="text-xs leading-relaxed" style={{ color: "var(--text-muted)" }}>
+                  {!mounted
+                    ? "Check background alert status and reminder lead times."
+                    : notifStatus.reason === "blocked"
+                      ? "Blocked in your browser. Click the lock or site-settings icon in your address bar, allow Notifications, then reload."
+                      : notifStatus.reason === "ios_home_screen"
+                        ? "On iPhone or iPad, tap Share → Add to Home Screen in Safari to enable alerts."
+                        : notifStatus.reason === "not_configured"
+                          ? "Background push is not configured on this server. In-tab alerts and .ics exports still work."
+                          : notifStatus.reason === "browser_unsupported"
+                            ? "This browser does not support Web Push alerts. Calendar and .ics exports still work."
+                            : notifStatus.state === "On"
+                              ? "Background alerts are active on this device."
+                              : "Manage browser and background contest alerts on the My Reminders page."}
+                </p>
+              </div>
+              <Link
+                href="/reminders"
+                className="chip whitespace-nowrap flex-shrink-0 inline-flex items-center gap-1.5"
+              >
+                <BellRing size={13} aria-hidden="true" />
+                <span>Manage reminders</span>
+              </Link>
+            </div>
+
+            <div className="detail-stat-card flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="min-w-0">
                 <span className="detail-stat-label">Show countdown in tab title</span>
                 <p className="text-xs" style={{ color: "var(--text-muted)" }}>
                   When signed in, show a countdown in the browser tab for your next reminded contest within 24 hours.
@@ -269,7 +365,7 @@ export default function SettingsPage() {
               </div>
               <button
                 type="button"
-                className={`chip ${showCountdownInTitle ? "active" : ""}`}
+                className={`chip whitespace-nowrap flex-shrink-0 ${showCountdownInTitle ? "active" : ""}`}
                 aria-pressed={mounted ? showCountdownInTitle : true}
                 aria-label="Show countdown in tab title"
                 onClick={() => setShowCountdownInTitle(!showCountdownInTitle)}

@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Bell, CheckCheck, Clock, ExternalLink, LogIn, X } from "lucide-react";
 import type { Contest } from "@/app/types";
+import { installBellAudioUnlock, playBellChime } from "@/lib/bell-audio";
 import { contestToSlug } from "@/lib/contest-slug";
 import {
   NOTIF_INBOX_EVENT,
@@ -44,6 +45,7 @@ export default function NotificationBellDropdown({ onBellStrike }: NotificationB
     timezone,
     notifScheduled,
     mutedSet,
+    soundOn,
     getContestOffsets,
     notificationLog,
   } = useClientPrefs();
@@ -65,6 +67,11 @@ export default function NotificationBellDropdown({ onBellStrike }: NotificationB
     () => JSON.parse(alertsJson) as InAppNotificationItem[],
     [alertsJson]
   );
+
+  // Unlock Web Audio on first user gesture so in-tab alerts can chime without blocking
+  useEffect(() => {
+    installBellAudioUnlock();
+  }, []);
 
   // Continuous in-tab reminder evaluation aligned to the shared useNow() ticker (signed-in only)
   useEffect(() => {
@@ -125,6 +132,9 @@ export default function NotificationBellDropdown({ onBellStrike }: NotificationB
         appendInAppAlert(alertEntry);
         setLiveBanner(alertEntry);
         onBellStrike?.();
+        if (soundOn) {
+          void playBellChime({ respectMute: true });
+        }
 
         if (auth.user) {
           void auth.appendCloudNotificationLog({
@@ -150,6 +160,7 @@ export default function NotificationBellDropdown({ onBellStrike }: NotificationB
     getContestOffsets,
     timezone,
     notificationLog,
+    soundOn,
     auth,
     onBellStrike,
   ]);

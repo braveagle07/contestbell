@@ -137,9 +137,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setPushEndpointCount(snapshot.pushEndpointCount);
         setCloudPrevContestStatuses(snapshot.prevContestStatuses);
 
-        // Apply account visual prefs locally without re-prompting
+        // Apply account visual & sound prefs locally without re-prompting
         localPrefs.setPalette(snapshot.profile.palette);
         localPrefs.setTheme(snapshot.profile.theme);
+        localPrefs.setSoundEnabled(snapshot.profile.soundEnabled);
 
         // Offer one-confirm import on first sign-in if local items exist
         if (!snapshot.profile.localImportedAt) {
