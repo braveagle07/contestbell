@@ -67,7 +67,67 @@ export async function registerContestBellServiceWorker(): Promise<ServiceWorkerR
   ) {
     return null;
   }
-  return navigator.serviceWorker.register("/sw.js", { scope: "/" });
+  return navigator.serviceWorker.register("/sw.js", {
+    scope: "/",
+    updateViaCache: "none",
+  });
+}
+
+export interface LocalPushDiagnostics {
+  swRegistered: boolean;
+  swState: "active" | "installing" | "waiting" | "missing" | "unsupported";
+  hasDeviceSubscription: boolean;
+  deviceEndpoint: string | null;
+}
+
+export async function getLocalPushDiagnostics(): Promise<LocalPushDiagnostics> {
+  if (
+    typeof window === "undefined" ||
+    !("serviceWorker" in navigator) ||
+    !("PushManager" in window)
+  ) {
+    return {
+      swRegistered: false,
+      swState: "unsupported",
+      hasDeviceSubscription: false,
+      deviceEndpoint: null,
+    };
+  }
+
+  try {
+    const reg = await navigator.serviceWorker.getRegistration("/");
+    if (!reg) {
+      return {
+        swRegistered: false,
+        swState: "missing",
+        hasDeviceSubscription: false,
+        deviceEndpoint: null,
+      };
+    }
+
+    const swState: LocalPushDiagnostics["swState"] = reg.active
+      ? "active"
+      : reg.waiting
+        ? "waiting"
+        : reg.installing
+          ? "installing"
+          : "missing";
+
+    const sub = await reg.pushManager.getSubscription();
+    return {
+      swRegistered: true,
+      swState,
+      hasDeviceSubscription: Boolean(sub),
+      deviceEndpoint: sub?.endpoint ?? null,
+    };
+  } catch {
+    return {
+      swRegistered: false,
+      swState: "missing",
+      hasDeviceSubscription: false,
+      deviceEndpoint: null,
+    };
+  }
 }
 
 export async function hasActivePushSubscription(): Promise<boolean> {

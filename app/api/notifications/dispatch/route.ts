@@ -1,5 +1,4 @@
 import { NextResponse } from "next/server";
-import { setVapidDetails, sendNotification } from "web-push";
 import { getContestsSnapshot } from "@/lib/contest-service";
 import {
   type StoredReminderRow,
@@ -7,8 +6,15 @@ import {
   selectDuePushDispatches,
 } from "@/lib/dispatch-reminders";
 import type { ReminderLeadOffset } from "@/lib/prefs";
-import { createSupabaseAdminClient } from "@/lib/supabase/admin";
+import {
+  configureVapidDetails,
+  createSupabaseAdminClient,
+} from "@/lib/supabase/admin";
 import { formatDisplayTime } from "@/lib/utils";
+import {
+  dispatchWebPushToSubscriptions,
+  type PushSubscriptionRow,
+} from "@/lib/web-push-sender";
 
 const OFFSET_TITLE: Record<ReminderLeadOffset, string> = {
   "24h": "Contest tomorrow",
@@ -25,11 +31,6 @@ async function handleDispatch(request: Request) {
   }
 
   const admin = createSupabaseAdminClient();
-  const vapidPublic = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY?.trim();
-  const vapidPrivate = process.env.VAPID_PRIVATE_KEY?.trim();
-  const vapidSubject =
-    process.env.VAPID_SUBJECT?.trim() || "mailto:thedevasanth@gmail.com";
-
   if (!admin) {
     return NextResponse.json(
       { error: "Server admin credentials are not configured." },
@@ -37,14 +38,12 @@ async function handleDispatch(request: Request) {
     );
   }
 
-  if (!vapidPublic || !vapidPrivate) {
+  if (!configureVapidDetails()) {
     return NextResponse.json(
       { error: "Push notification keys are not configured." },
       { status: 503 }
     );
   }
-
-  setVapidDetails(vapidSubject, vapidPublic, vapidPrivate);
 
   const nowMs = Date.now();
   const [snapshot, remindersRes] = await Promise.all([
@@ -90,6 +89,7 @@ async function handleDispatch(request: Request) {
   let sentCount = 0;
   let failedCount = 0;
   let skippedCount = 0;
+  let expiredRemovedCount = 0;
 
   for (const item of dueDispatches) {
     const { data: subs } = await admin
@@ -97,7 +97,8 @@ async function handleDispatch(request: Request) {
       .select("id, endpoint, p256dh, auth")
       .eq("user_id", item.userId);
 
-    if (!subs || subs.length === 0) {
+    const typedSubs = (subs ?? []) as PushSubscriptionRow[];
+    if (typedSubs.length === 0) {
       skippedCount++;
       await admin.from("notification_log").upsert(
         {
@@ -117,37 +118,25 @@ async function handleDispatch(request: Request) {
     }
 
     const startFormatted = formatDisplayTime(item.startMs, item.timezone);
-    const payload = JSON.stringify({
-      title: `${OFFSET_TITLE[item.offsetKey]}: ${item.contestName}`,
-      body: `${item.platform} · ${startFormatted}`,
-      url: item.targetUrl,
-      tag: `${item.contestId}::${item.offsetKey}`,
+    const batch = await dispatchWebPushToSubscriptions({
+      subscriptions: typedSubs,
+      payload: {
+        title: `${OFFSET_TITLE[item.offsetKey]}: ${item.contestName}`,
+        body: `${item.platform} · ${startFormatted}`,
+        url: item.targetUrl,
+        tag: `${item.contestId}::${item.offsetKey}`,
+        icon: "/logos/brand/icon-192.png",
+        badge: "/logos/brand/icon-192.png",
+        vibrate: [200, 100, 200],
+        renotify: false,
+      },
+      onDeleteExpired: async (subscriptionId) => {
+        await admin.from("push_subscriptions").delete().eq("id", subscriptionId);
+      },
     });
 
-    let anyDelivered = false;
-    let lastError: string | null = null;
-
-    for (const sub of subs) {
-      try {
-        await sendNotification(
-          {
-            endpoint: sub.endpoint,
-            keys: { p256dh: sub.p256dh, auth: sub.auth },
-          },
-          payload
-        );
-        anyDelivered = true;
-      } catch (err) {
-        const msg = err instanceof Error ? err.message : String(err);
-        lastError = msg;
-        const statusCode = (err as { statusCode?: number })?.statusCode;
-        // Clean up expired/unsubscribed push endpoints (HTTP 404 or 410)
-        if (statusCode === 404 || statusCode === 410) {
-          await admin.from("push_subscriptions").delete().eq("id", sub.id);
-        }
-      }
-    }
-
+    expiredRemovedCount += batch.expiredRemoved;
+    const anyDelivered = batch.sent > 0;
     if (anyDelivered) sentCount++;
     else failedCount++;
 
@@ -161,26 +150,32 @@ async function handleDispatch(request: Request) {
         channel: "web_push",
         status: anyDelivered ? "sent" : "failed",
         scheduled_for: new Date(item.startMs).toISOString(),
-        error_message: anyDelivered ? null : lastError,
+        error_message: anyDelivered ? null : batch.lastError,
       },
       { onConflict: "user_id,contest_id,offset_key,channel", ignoreDuplicates: true }
     );
   }
 
-  await admin.from("reminder_dispatch_cursor").upsert({
-    id: 1,
-    last_run_at: new Date(nowMs).toISOString(),
-    last_status: `sent=${sentCount} failed=${failedCount} skipped=${skippedCount}`,
-    last_dispatched_count: sentCount,
-  });
-
-  return NextResponse.json({
+  const summaryPayload = {
     ok: true,
     checked: dueDispatches.length,
     sent: sentCount,
     failed: failedCount,
     skipped: skippedCount,
+    expiredRemoved: expiredRemovedCount,
+    runAt: new Date(nowMs).toISOString(),
+  };
+
+  console.info("[push-dispatch] summary:", JSON.stringify(summaryPayload));
+
+  await admin.from("reminder_dispatch_cursor").upsert({
+    id: 1,
+    last_run_at: new Date(nowMs).toISOString(),
+    last_status: `sent=${sentCount} failed=${failedCount} skipped=${skippedCount} expired=${expiredRemovedCount}`,
+    last_dispatched_count: sentCount,
   });
+
+  return NextResponse.json(summaryPayload);
 }
 
 export async function POST(request: Request) {

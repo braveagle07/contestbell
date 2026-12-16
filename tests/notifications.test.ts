@@ -92,3 +92,51 @@ test("formatNotificationCopy reflects the user's selected timezone", () => {
   const laCopy = formatNotificationCopy(contest, "15m", "America/Los_Angeles", nowMs);
   assert.match(laCopy.body, /PST|PDT/);
 });
+
+test("evaluateDueReminders catchUp fires missed alerts within 60m once and skips >60m", () => {
+  const contest = makeContest();
+  const fire15m = contest.startMs - 15 * 60 * 1000;
+  // User returns 35 minutes after 15m reminder became due (contest still hasn't ended)
+  const missed35mNow = fire15m + 35 * 60 * 1000;
+
+  const caught = evaluateDueReminders({
+    contests: [contest],
+    nowMs: missed35mNow,
+    scheduledIds: new Set([contest.id]),
+    mutedIds: new Set(),
+    getOffsets: () => ["15m"],
+    timezone: "Asia/Kolkata",
+    alreadyFiredKeys: new Set(),
+    catchUp: true,
+  });
+
+  assert.equal(caught.length, 1);
+  assert.equal(caught[0].isMissedCatchUp, true);
+  assert.match(caught[0].body, /^Missed while you were away/);
+
+  // Dedupe: calling again with alreadyFiredKeys populated must produce 0 duplicates
+  const replay = evaluateDueReminders({
+    contests: [contest],
+    nowMs: missed35mNow + 10_000,
+    scheduledIds: new Set([contest.id]),
+    mutedIds: new Set(),
+    getOffsets: () => ["15m"],
+    timezone: "Asia/Kolkata",
+    alreadyFiredKeys: new Set([reminderFiredKey(contest.id, "15m")]),
+    catchUp: true,
+  });
+  assert.equal(replay.length, 0);
+
+  // Too old: 65 minutes past the fire time (>60m window) must NOT fire even with catchUp:true
+  const tooOld = evaluateDueReminders({
+    contests: [contest],
+    nowMs: fire15m + 65 * 60 * 1000,
+    scheduledIds: new Set([contest.id]),
+    mutedIds: new Set(),
+    getOffsets: () => ["15m"],
+    timezone: "Asia/Kolkata",
+    alreadyFiredKeys: new Set(),
+    catchUp: true,
+  });
+  assert.equal(tooOld.length, 0);
+});

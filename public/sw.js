@@ -1,4 +1,4 @@
-/* ContestBell Web Push Service Worker (RFC 8030 / iOS 16.4+ PWA compatible) */
+/* ContestBell Web Push Service Worker (RFC 8030 / iOS 16.4+ PWA / Android Chrome) */
 
 self.addEventListener("install", (event) => {
   event.waitUntil(self.skipWaiting());
@@ -14,6 +14,10 @@ self.addEventListener("push", (event) => {
     body: "A scheduled contest reminder is due.",
     url: "/reminders",
     tag: "contestbell-reminder",
+    icon: "/logos/brand/icon-192.png",
+    badge: "/logos/brand/icon-192.png",
+    vibrate: [200, 100, 200],
+    renotify: false,
   };
 
   if (event.data) {
@@ -24,6 +28,10 @@ self.addEventListener("push", (event) => {
         body: parsed.body || payload.body,
         url: parsed.url || payload.url,
         tag: parsed.tag || payload.tag,
+        icon: parsed.icon || payload.icon,
+        badge: parsed.badge || payload.badge,
+        vibrate: Array.isArray(parsed.vibrate) ? parsed.vibrate : payload.vibrate,
+        renotify: typeof parsed.renotify === "boolean" ? parsed.renotify : false,
       };
     } catch {
       const text = event.data.text();
@@ -31,20 +39,55 @@ self.addEventListener("push", (event) => {
     }
   }
 
-  // Immediate showNotification is mandatory across browsers and iOS Safari Home Screen PWAs
-  // Never set silent:true so OS plays its default notification sound when app is closed.
+  // Always show system notification even when a ContestBell window is focused, inside event.waitUntil.
+  // Never pass silent:true so OS plays its default notification sound when closed.
   event.waitUntil(
     self.registration.showNotification(payload.title, {
       body: payload.body,
-      icon: "/logos/brand/icon-192.png",
-      badge: "/logos/brand/icon-192.png",
-      vibrate: [200, 100, 200],
+      icon: payload.icon,
+      badge: payload.badge,
+      vibrate: payload.vibrate,
       requireInteraction: false,
       silent: false,
       tag: payload.tag,
-      renotify: false,
+      renotify: payload.renotify,
       data: { url: payload.url },
     })
+  );
+});
+
+self.addEventListener("pushsubscriptionchange", (event) => {
+  event.waitUntil(
+    (async () => {
+      try {
+        const appServerKey =
+          event.oldSubscription &&
+          event.oldSubscription.options &&
+          event.oldSubscription.options.applicationServerKey;
+        const sub =
+          event.newSubscription ||
+          (appServerKey
+            ? await self.registration.pushManager.subscribe({
+                userVisibleOnly: true,
+                applicationServerKey: appServerKey,
+              })
+            : await self.registration.pushManager.getSubscription());
+        if (!sub) return;
+        await fetch("/api/push/subscribe", {
+          method: "POST",
+          credentials: "include",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            subscription: sub.toJSON(),
+            userAgent:
+              (typeof self.navigator !== "undefined" && self.navigator.userAgent) ||
+              "service-worker-resubscribe",
+          }),
+        });
+      } catch {
+        // Ignore transient rotation failures until next user visit
+      }
+    })()
   );
 });
 

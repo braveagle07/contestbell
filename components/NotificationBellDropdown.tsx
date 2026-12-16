@@ -1,12 +1,13 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Bell, CheckCheck, Clock, ExternalLink, LogIn, X } from "lucide-react";
 import type { Contest } from "@/app/types";
 import { installBellAudioUnlock, playBellChime } from "@/lib/bell-audio";
 import { contestToSlug } from "@/lib/contest-slug";
+import { getCorrectedNow, resyncNow } from "@/lib/now";
 import {
   NOTIF_INBOX_EVENT,
   appendInAppAlert,
@@ -57,6 +58,7 @@ export default function NotificationBellDropdown({ onBellStrike }: NotificationB
   const [liveBanner, setLiveBanner] = useState<InAppNotificationItem | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const firedSessionRef = useRef<Set<string>>(new Set());
+  const didInitialCatchUpRef = useRef(false);
 
   const alertsJson = useSyncExternalStore(
     subscribeInbox,
@@ -73,39 +75,40 @@ export default function NotificationBellDropdown({ onBellStrike }: NotificationB
     installBellAudioUnlock();
   }, []);
 
-  // Continuous in-tab reminder evaluation aligned to the shared useNow() ticker (signed-in only)
-  useEffect(() => {
-    if (!auth.user) {
-      firedSessionRef.current.clear();
-      return;
-    }
-    if (!mounted || nowMs === null || activeContests.length === 0) return;
+  const dispatchEvaluatedReminders = useCallback(
+    (evalNowMs: number, catchUp: boolean) => {
+      if (!auth.user || activeContests.length === 0) return;
 
-    const alreadyFiredKeys = loadFiredReminderKeys();
-    for (const k of firedSessionRef.current) alreadyFiredKeys.add(k);
-    for (const entry of notificationLog) {
-      alreadyFiredKeys.add(reminderFiredKey(entry.contestId, entry.offsetKey));
-    }
+      const alreadyFiredKeys = loadFiredReminderKeys();
+      for (const k of firedSessionRef.current) alreadyFiredKeys.add(k);
+      for (const entry of notificationLog) {
+        alreadyFiredKeys.add(reminderFiredKey(entry.contestId, entry.offsetKey));
+      }
 
-    const due = evaluateDueReminders({
-      contests: activeContests,
-      nowMs,
-      scheduledIds: notifScheduled,
-      mutedIds: mutedSet,
-      getOffsets: getContestOffsets,
-      timezone,
-      alreadyFiredKeys,
-    });
+      const due = evaluateDueReminders({
+        contests: activeContests,
+        nowMs: evalNowMs,
+        scheduledIds: notifScheduled,
+        mutedIds: mutedSet,
+        getOffsets: getContestOffsets,
+        timezone,
+        alreadyFiredKeys,
+        catchUp,
+      });
 
-    if (due.length === 0) return;
+      if (due.length === 0) return;
 
-    const timer = setTimeout(() => {
       for (const item of due) {
         if (firedSessionRef.current.has(item.key)) continue;
         firedSessionRef.current.add(item.key);
         persistFiredReminderKey(item.key);
 
-        if (typeof window !== "undefined" && "Notification" in window && Notification.permission === "granted") {
+        if (
+          !item.isMissedCatchUp &&
+          typeof window !== "undefined" &&
+          "Notification" in window &&
+          Notification.permission === "granted"
+        ) {
           try {
             new Notification(item.title, {
               body: item.body,
@@ -126,8 +129,9 @@ export default function NotificationBellDropdown({ onBellStrike }: NotificationB
           offsetKey: item.offsetKey,
           title: item.title,
           body: item.body,
-          firedAtMs: nowMs,
+          firedAtMs: evalNowMs,
           read: false,
+          missedWhileAway: Boolean(item.isMissedCatchUp),
         };
         appendInAppAlert(alertEntry);
         setLiveBanner(alertEntry);
@@ -148,22 +152,60 @@ export default function NotificationBellDropdown({ onBellStrike }: NotificationB
           });
         }
       }
+    },
+    [
+      auth,
+      activeContests,
+      notifScheduled,
+      mutedSet,
+      getContestOffsets,
+      timezone,
+      notificationLog,
+      soundOn,
+      onBellStrike,
+    ]
+  );
+
+  // Continuous in-tab reminder evaluation aligned to the shared useNow() ticker (signed-in only)
+  useEffect(() => {
+    if (!auth.user) {
+      firedSessionRef.current.clear();
+      didInitialCatchUpRef.current = false;
+      return;
+    }
+    if (!mounted || nowMs === null || activeContests.length === 0) return;
+
+    const useCatchUp = !didInitialCatchUpRef.current;
+    didInitialCatchUpRef.current = true;
+
+    const timer = setTimeout(() => {
+      dispatchEvaluatedReminders(nowMs, useCatchUp);
     }, 0);
 
     return () => clearTimeout(timer);
-  }, [
-    mounted,
-    nowMs,
-    activeContests,
-    notifScheduled,
-    mutedSet,
-    getContestOffsets,
-    timezone,
-    notificationLog,
-    soundOn,
-    auth,
-    onBellStrike,
-  ]);
+  }, [mounted, nowMs, auth.user, activeContests.length, dispatchEvaluatedReminders]);
+
+  // Immediate catch-up evaluation on mobile background resume / bfcache / online
+  useEffect(() => {
+    if (!mounted || !auth.user) return;
+    const onResume = () => {
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") {
+        return;
+      }
+      const syncedNow = resyncNow();
+      dispatchEvaluatedReminders(syncedNow || getCorrectedNow(), true);
+    };
+    document.addEventListener("visibilitychange", onResume);
+    window.addEventListener("pageshow", onResume);
+    window.addEventListener("focus", onResume);
+    window.addEventListener("online", onResume);
+    return () => {
+      document.removeEventListener("visibilitychange", onResume);
+      window.removeEventListener("pageshow", onResume);
+      window.removeEventListener("focus", onResume);
+      window.removeEventListener("online", onResume);
+    };
+  }, [mounted, auth.user, dispatchEvaluatedReminders]);
 
   // Close dropdown on click outside / Escape
   useEffect(() => {
@@ -341,6 +383,18 @@ export default function NotificationBellDropdown({ onBellStrike }: NotificationB
                           <p className="text-[11px] mt-0.5" style={{ color: "var(--text-muted)" }}>
                             {alert.body}
                           </p>
+                          {alert.missedWhileAway && (
+                            <span
+                              className="inline-block mt-1 text-[10px] font-mono px-1.5 py-0.5 rounded border"
+                              style={{
+                                borderColor: "var(--border-amber)",
+                                background: "var(--amber-glow)",
+                                color: "var(--text-amber)",
+                              }}
+                            >
+                              Missed while you were away
+                            </span>
+                          )}
                         </li>
                       );
                     })}
@@ -442,6 +496,18 @@ export default function NotificationBellDropdown({ onBellStrike }: NotificationB
               <p className="text-[11px] mt-0.5" style={{ color: "var(--text-secondary)" }}>
                 {liveBanner.body}
               </p>
+              {liveBanner.missedWhileAway && (
+                <span
+                  className="inline-block mt-1 mr-2 text-[10px] font-mono px-1.5 py-0.5 rounded border"
+                  style={{
+                    borderColor: "var(--border-amber)",
+                    background: "var(--amber-glow)",
+                    color: "var(--text-amber)",
+                  }}
+                >
+                  Missed while you were away
+                </span>
+              )}
               {liveBanner.slug && (
                 <Link
                   href={`/contests/${liveBanner.slug}`}

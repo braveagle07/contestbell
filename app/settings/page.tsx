@@ -13,6 +13,7 @@ import { useAuth } from "@/lib/supabase/auth-context";
 import { applyThemeWithTransition, useClientPrefs, useContestData } from "@/lib/use-contests";
 import AppShell from "@/components/AppShell";
 import { PageHeader, Section } from "@/components/LayoutPrimitives";
+import NotificationHealthPanel from "@/components/NotificationHealthPanel";
 import TzPicker from "@/components/TzPicker";
 
 const PALETTE_OPTIONS: {
@@ -381,6 +382,14 @@ export default function SettingsPage() {
               Edit default reminders &rarr;
             </Link>
           </p>
+        </Section>
+
+        <Section
+          title="Push Diagnostics"
+          subtitle="Verify device registration, server configuration, and test Web Push delivery."
+          ariaLabel="Push notification diagnostics"
+        >
+          <NotificationHealthPanel timezone={timezone} compact />
         </Section>
       </div>
     </AppShell>

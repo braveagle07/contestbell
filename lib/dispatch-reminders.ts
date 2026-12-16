@@ -2,8 +2,9 @@ import type { Contest } from "@/app/types";
 import { contestToSlug } from "@/lib/contest-slug";
 import { REMINDER_OFFSET_MS, type ReminderLeadOffset } from "@/lib/prefs";
 
-export const DISPATCH_WINDOW_PAST_MS = 5 * 60 * 1000;
+export const DISPATCH_WINDOW_PAST_MS = 20 * 60 * 1000;
 export const DISPATCH_WINDOW_FUTURE_MS = 5 * 60 * 1000;
+export const MAX_POST_START_DISPATCH_MS = 10 * 60 * 1000;
 
 export interface StoredReminderRow {
   id: string;
@@ -47,8 +48,8 @@ function isValidOffset(raw: string): raw is ReminderLeadOffset {
 
 /**
  * Pure dispatcher planner: matches confirmed active/upcoming contests against each user's
- * non-muted confirmed reminders within [nowMs - 5m, nowMs + 5m], skipping any already-logged
- * (userId, contestId, offsetKey) deliveries for full idempotency across repeated cron ticks.
+ * non-muted confirmed reminders within [nowMs - 20m, nowMs + 5m], never dispatching once
+ * the contest started more than 10 minutes ago, and deduplicating across repeated ticks.
  */
 export function selectDuePushDispatches(params: {
   confirmedContests: Contest[];
@@ -95,6 +96,11 @@ export function selectDuePushDispatches(params: {
 
     for (const rawOffset of r.offsets ?? []) {
       if (!isValidOffset(rawOffset)) continue;
+
+      // Never send once contest started >10m ago (covers both pre-start offsets and at_start)
+      if (nowMs > startMs + MAX_POST_START_DISPATCH_MS) {
+        continue;
+      }
 
       const fireAtMs = startMs - REMINDER_OFFSET_MS[rawOffset];
       if (fireAtMs < nowMs - windowPastMs || fireAtMs > nowMs + windowFutureMs) {

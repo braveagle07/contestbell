@@ -37,6 +37,7 @@ import { downloadICS, formatDisplayTime, formatDuration, googleCalendarUrl } fro
 import AppShell from "@/components/AppShell";
 import BackgroundAlertsPrompt from "@/components/BackgroundAlertsPrompt";
 import CountdownDisplay from "@/components/CountdownDisplay";
+import NotificationHealthPanel from "@/components/NotificationHealthPanel";
 import { PageHeader, Section } from "@/components/LayoutPrimitives";
 import PlatformLogo from "@/components/PlatformLogo";
 
@@ -614,6 +615,8 @@ export default function RemindersPage() {
               </ol>
             </details>
           </section>
+
+          <NotificationHealthPanel timezone={timezone} />
         </div>
       </div>
 

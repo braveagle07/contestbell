@@ -1,11 +1,11 @@
 "use client";
 
-import { useCallback, useMemo, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import useSWR from "swr";
 import type { ApiResponse, Contest } from "@/app/types";
 import { unlockBellAudio } from "@/lib/bell-audio";
 import { FIRST_REMINDER_PROMPT_EVENT } from "@/lib/notifications";
-import { calibrateServerClock, useNow } from "@/lib/now";
+import { calibrateServerClock, resyncNow, useNow } from "@/lib/now";
 import {
   DEFAULT_PALETTE,
   DEFAULT_REMINDER_OFFSETS,
@@ -103,6 +103,34 @@ export function useContestData() {
       focusThrottleInterval: 2_000,
     }
   );
+
+  // Immediately resync clocks & revalidate contest data when returning from mobile background/bfcache/offline
+  const lastResumeRevalidateRef = useRef<number>(0);
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    lastResumeRevalidateRef.current = Date.now();
+    const onResume = () => {
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") {
+        return;
+      }
+      resyncNow();
+      const now = Date.now();
+      if (now - lastResumeRevalidateRef.current > 800) {
+        lastResumeRevalidateRef.current = now;
+        void mutate();
+      }
+    };
+    document.addEventListener("visibilitychange", onResume);
+    window.addEventListener("pageshow", onResume);
+    window.addEventListener("focus", onResume);
+    window.addEventListener("online", onResume);
+    return () => {
+      document.removeEventListener("visibilitychange", onResume);
+      window.removeEventListener("pageshow", onResume);
+      window.removeEventListener("focus", onResume);
+      window.removeEventListener("online", onResume);
+    };
+  }, [mutate]);
 
   const activeContests = useMemo(() => {
     const raw = data?.contests ?? [];

@@ -1,6 +1,6 @@
 "use client";
 
-import { ViewTransition, useEffect, useRef, useState } from "react";
+import { ViewTransition, useState } from "react";
 import Link from "next/link";
 import {
   CalendarPlus,
@@ -11,6 +11,7 @@ import {
   Star,
   Volume2,
   VolumeX,
+  X,
 } from "lucide-react";
 import { Contest } from "@/app/types";
 import { contestToSlug } from "@/lib/contest-slug";
@@ -25,6 +26,7 @@ import {
 } from "@/lib/utils";
 import { useNow } from "@/lib/now";
 import PlatformLogo from "./PlatformLogo";
+import PortalModalSheet from "./PortalModalSheet";
 import CountdownDisplay from "./CountdownDisplay";
 import ReminderControl from "./ReminderControl";
 
@@ -52,29 +54,9 @@ function RowOverflowMenu({
   onToggleMute?: (c: Contest) => void;
 }) {
   const [open, setOpen] = useState(false);
-  const wrapRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (!open) return;
-    const onPointerDown = (e: PointerEvent) => {
-      if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) {
-        setOpen(false);
-      }
-    };
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setOpen(false);
-    };
-    document.addEventListener("pointerdown", onPointerDown);
-    document.addEventListener("keydown", onKeyDown);
-    return () => {
-      document.removeEventListener("pointerdown", onPointerDown);
-      document.removeEventListener("keydown", onKeyDown);
-    };
-  }, [open]);
 
   return (
     <div
-      ref={wrapRef}
       className="relative"
       onClick={(e) => e.stopPropagation()}
     >
@@ -82,7 +64,7 @@ function RowOverflowMenu({
         type="button"
         className="btn-icon"
         onClick={() => setOpen((v) => !v)}
-        aria-haspopup="menu"
+        aria-haspopup="dialog"
         aria-expanded={open}
         aria-label={`More actions for ${contest.name}`}
         title="More actions"
@@ -90,56 +72,80 @@ function RowOverflowMenu({
         <MoreHorizontal size={13} />
       </button>
 
-      {open && (
-        <div
-          role="menu"
-          aria-label={`Extra actions for ${contest.name}`}
-          className="row-overflow-menu"
-        >
-          <button
-            type="button"
-            role="menuitem"
-            className="row-overflow-item"
-            onClick={() => {
-              window.open(googleCalendarUrl(contest), "_blank", "noopener");
-              setOpen(false);
-            }}
-          >
-            <CalendarPlus size={13} aria-hidden="true" />
-            <span>Add to Calendar</span>
-          </button>
-          <button
-            type="button"
-            role="menuitem"
-            className="row-overflow-item"
-            onClick={() => {
-              downloadICS(contest);
-              setOpen(false);
-            }}
-          >
-            <Download size={13} aria-hidden="true" />
-            <span>Download .ics</span>
-          </button>
-          {onToggleMute && (
+      <PortalModalSheet
+        open={open}
+        onClose={() => setOpen(false)}
+        ariaLabel={`Extra actions for ${contest.name}`}
+      >
+        <div className="space-y-3" role="menu" aria-label={`Extra actions for ${contest.name}`}>
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0">
+              <p
+                className="text-sm font-semibold truncate"
+                style={{ fontFamily: "var(--font-heading)", color: "var(--text-primary)" }}
+              >
+                {contest.name}
+              </p>
+              <p className="text-xs" style={{ color: "var(--text-muted)" }}>
+                {contest.platform}
+              </p>
+            </div>
+            <button
+              type="button"
+              className="btn-icon !w-8 !h-8 flex-shrink-0"
+              onClick={() => setOpen(false)}
+              aria-label="Close actions menu"
+            >
+              <X size={14} />
+            </button>
+          </div>
+
+          <div className="space-y-1.5">
             <button
               type="button"
               role="menuitem"
-              className="row-overflow-item"
+              className="row-overflow-item !min-h-[42px] !text-sm !px-3 border border-[var(--border)]"
               onClick={() => {
-                onToggleMute(contest);
+                window.open(googleCalendarUrl(contest), "_blank", "noopener");
                 setOpen(false);
               }}
             >
-              {isMuted ? (
-                <Volume2 size={13} aria-hidden="true" />
-              ) : (
-                <VolumeX size={13} aria-hidden="true" />
-              )}
-              <span>{isMuted ? "Unmute contest" : "Mute contest"}</span>
+              <CalendarPlus size={15} aria-hidden="true" />
+              <span>Add to Calendar</span>
             </button>
-          )}
+            <button
+              type="button"
+              role="menuitem"
+              className="row-overflow-item !min-h-[42px] !text-sm !px-3 border border-[var(--border)]"
+              onClick={() => {
+                downloadICS(contest);
+                setOpen(false);
+              }}
+            >
+              <Download size={15} aria-hidden="true" />
+              <span>Download .ics</span>
+            </button>
+            {onToggleMute && (
+              <button
+                type="button"
+                role="menuitem"
+                className="row-overflow-item !min-h-[42px] !text-sm !px-3 border border-[var(--border)]"
+                onClick={() => {
+                  onToggleMute(contest);
+                  setOpen(false);
+                }}
+              >
+                {isMuted ? (
+                  <Volume2 size={15} aria-hidden="true" />
+                ) : (
+                  <VolumeX size={15} aria-hidden="true" />
+                )}
+                <span>{isMuted ? "Unmute contest" : "Mute contest"}</span>
+              </button>
+            )}
+          </div>
         </div>
-      )}
+      </PortalModalSheet>
     </div>
   );
 }

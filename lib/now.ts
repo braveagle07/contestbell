@@ -92,22 +92,43 @@ function handleVisibilityChange(): void {
   if (document.hidden) {
     clearTicker();
   } else {
-    // Resync immediately when returning to the tab
-    snapshotNowMs = getCorrectedNow();
-    emit();
-    scheduleNextTick();
+    resyncNow();
   }
+}
+
+function handleWindowResume(): void {
+  if (typeof document !== "undefined" && document.hidden) return;
+  resyncNow();
+}
+
+/**
+ * Re-computes time from Date.now() + serverOffsetMs immediately and aligns the
+ * next tick to the second boundary. Call on visibilitychange/pageshow/focus/online.
+ */
+export function resyncNow(): number {
+  const next = getCorrectedNow();
+  if (typeof window !== "undefined") {
+    snapshotNowMs = next;
+    emit();
+    if (listeners.size > 0 && (typeof document === "undefined" || !document.hidden)) {
+      scheduleNextTick();
+    }
+  }
+  return next;
 }
 
 function subscribe(listener: () => void): () => void {
   listeners.add(listener);
 
   if (typeof window !== "undefined") {
-    if (snapshotNowMs === null) {
-      snapshotNowMs = getCorrectedNow();
-    }
-    if (!visibilityBound && typeof document !== "undefined") {
-      document.addEventListener("visibilitychange", handleVisibilityChange);
+    snapshotNowMs = getCorrectedNow();
+    if (!visibilityBound) {
+      if (typeof document !== "undefined") {
+        document.addEventListener("visibilitychange", handleVisibilityChange);
+      }
+      window.addEventListener("pageshow", handleWindowResume);
+      window.addEventListener("focus", handleWindowResume);
+      window.addEventListener("online", handleWindowResume);
       visibilityBound = true;
     }
     if (timerId === null && (typeof document === "undefined" || !document.hidden)) {
@@ -119,8 +140,13 @@ function subscribe(listener: () => void): () => void {
     listeners.delete(listener);
     if (listeners.size === 0) {
       clearTicker();
-      if (visibilityBound && typeof document !== "undefined") {
-        document.removeEventListener("visibilitychange", handleVisibilityChange);
+      if (visibilityBound && typeof window !== "undefined") {
+        if (typeof document !== "undefined") {
+          document.removeEventListener("visibilitychange", handleVisibilityChange);
+        }
+        window.removeEventListener("pageshow", handleWindowResume);
+        window.removeEventListener("focus", handleWindowResume);
+        window.removeEventListener("online", handleWindowResume);
         visibilityBound = false;
       }
     }

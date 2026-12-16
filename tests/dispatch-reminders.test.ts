@@ -4,6 +4,7 @@ import type { Contest } from "../app/types";
 import {
   DISPATCH_WINDOW_FUTURE_MS,
   DISPATCH_WINDOW_PAST_MS,
+  MAX_POST_START_DISPATCH_MS,
   type StoredReminderRow,
   pushLogDedupeKey,
   selectDuePushDispatches,
@@ -127,4 +128,39 @@ test("selectDuePushDispatches enforces exact +/-5m boundary and honors reschedul
   });
   assert.equal(withinFutureEdge.length, 1);
   assert.equal(withinFutureEdge[0].startMs, shiftedStartMs);
+});
+
+test("selectDuePushDispatches supports 20m catch-up window but cuts off 10m after startMs", () => {
+  const contest = makeContest();
+  const rem24hAndStart = makeReminder({ offsets: ["24h", "at_start"] });
+
+  // 18 minutes late after 24h offset fireTime -> still caught by 20m past window
+  const fire24h = contest.startMs - 24 * 60 * 60 * 1000;
+  const late24h = selectDuePushDispatches({
+    confirmedContests: [contest],
+    reminders: [rem24hAndStart],
+    sentLogKeys: new Set(),
+    nowMs: fire24h + 18 * 60 * 1000,
+  });
+  assert.equal(late24h.length, 1);
+  assert.equal(late24h[0].offsetKey, "24h");
+
+  // 9 minutes after contest start -> within MAX_POST_START_DISPATCH_MS (10m), so at_start still fires
+  const postStart9m = selectDuePushDispatches({
+    confirmedContests: [contest],
+    reminders: [makeReminder({ offsets: ["15m", "at_start"] })],
+    sentLogKeys: new Set(),
+    nowMs: contest.startMs + 9 * 60 * 1000,
+  });
+  assert.equal(postStart9m.length, 1);
+  assert.equal(postStart9m[0].offsetKey, "at_start");
+
+  // 11 minutes after contest start (> 10m post-start cutoff) -> neither 15m nor at_start may fire
+  const postStart11m = selectDuePushDispatches({
+    confirmedContests: [contest],
+    reminders: [makeReminder({ offsets: ["15m", "at_start"] })],
+    sentLogKeys: new Set(),
+    nowMs: contest.startMs + MAX_POST_START_DISPATCH_MS + 60_000,
+  });
+  assert.equal(postStart11m.length, 0);
 });

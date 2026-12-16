@@ -15,6 +15,7 @@ import {
   subscribeBrowserToWebPush,
 } from "@/lib/push";
 import { useAuth } from "@/lib/supabase/auth-context";
+import PortalModalSheet from "./PortalModalSheet";
 
 interface BackgroundAlertsPromptProps {
   mode: "inline" | "modal";
@@ -310,21 +311,13 @@ export default function BackgroundAlertsPrompt({
   }
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-4 bg-black/55 backdrop-blur-xs"
-      role="dialog"
-      aria-modal="true"
-      aria-label="Get alerted even when ContestBell is closed"
+    <PortalModalSheet
+      open={modalOpen}
+      onClose={handleDismiss}
+      ariaLabel="Get alerted even when ContestBell is closed"
+      testId="background-alerts-modal"
     >
-      <div
-        className="detail-stat-card w-full max-w-md shadow-2xl"
-        style={{
-          background: "var(--bg-raised)",
-          borderColor: "var(--border-accent)",
-        }}
-      >
-        {body}
-      </div>
-    </div>
+      {body}
+    </PortalModalSheet>
   );
 }

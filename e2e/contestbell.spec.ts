@@ -782,13 +782,13 @@ test.describe("ContestBell production E2E", () => {
 
     // Nested action buttons inside row must NOT navigate to /contests/[slug]
     await row.getByRole("button", { name: /More actions/i }).click();
-    await expect(row.getByRole("menuitem", { name: /Add to Calendar/i })).toBeVisible();
+    await expect(page.getByRole("menuitem", { name: /Add to Calendar/i })).toBeVisible();
     await expect(page).toHaveURL(/\/$/);
     await page.keyboard.press("Escape");
 
     await row.getByRole("button", { name: /Remind me/i }).click();
     await expect(page).toHaveURL(/\/$/);
-    const rowRemindDialog = row.getByRole("dialog", { name: /Sign in required/i });
+    const rowRemindDialog = page.getByRole("dialog", { name: /Sign in required/i });
     await expect(rowRemindDialog).toContainText("Sign in with Google to get reminders");
     await expect(rowRemindDialog.getByRole("button", { name: /Sign in with Google/i })).toBeVisible();
     await page.keyboard.press("Escape");
@@ -1277,7 +1277,7 @@ test.describe("ContestBell production E2E", () => {
     // Signed-out Hero: clicking Remind me opens sign-in prompt; Calendar and .ics remain directly usable
     const hero = page.locator("section[aria-label^='Featured contest:']");
     await hero.getByRole("button", { name: /Remind me for/i }).click();
-    const heroRemindDialog = hero.getByRole("dialog", { name: /Sign in required/i });
+    const heroRemindDialog = page.getByRole("dialog", { name: /Sign in required/i });
     await expect(heroRemindDialog).toContainText("Sign in with Google to get reminders");
     await expect(heroRemindDialog.getByRole("button", { name: /Sign in with Google/i })).toBeVisible();
     await page.keyboard.press("Escape");
@@ -1424,6 +1424,24 @@ test.describe("ContestBell production E2E", () => {
     const pushSubDel = await page.request.delete("/api/push/subscribe", { data: {} });
     expect(pushSubDel.status()).toBe(expectedAuthGateStatus);
 
+    const pushTestPost = await page.request.post("/api/push/test");
+    expect(pushTestPost.status()).toBe(expectedAuthGateStatus);
+
+    const pushHealthRes = await page.request.get("/api/push/health");
+    expect(pushHealthRes.status()).toBe(200);
+    const pushHealthJson = (await pushHealthRes.json()) as {
+      authenticated: boolean;
+      serverConfig: {
+        vapidConfigured: boolean;
+        cronSecretConfigured: boolean;
+        secretKeyConfigured: boolean;
+      };
+    };
+    expect(pushHealthJson.authenticated).toBe(false);
+    expect(typeof pushHealthJson.serverConfig.vapidConfigured).toBe("boolean");
+    expect(typeof pushHealthJson.serverConfig.cronSecretConfigured).toBe("boolean");
+    expect(typeof pushHealthJson.serverConfig.secretKeyConfigured).toBe("boolean");
+
     // Dispatcher endpoint rejects unauthenticated requests (GET & POST) + sw.js/manifest.json serve cleanly
     const dispatchPost = await page.request.post("/api/notifications/dispatch");
     expect(dispatchPost.status()).toBe(401);
@@ -1432,11 +1450,20 @@ test.describe("ContestBell production E2E", () => {
 
     const swRes = await page.request.get("/sw.js");
     expect(swRes.status()).toBe(200);
-    expect(await swRes.text()).toContain("showNotification");
+    expect(swRes.headers()["cache-control"] ?? "").toContain("no-cache");
+    const swBodyTop = await swRes.text();
+    expect(swBodyTop).toContain("showNotification");
+    expect(swBodyTop).toContain("pushsubscriptionchange");
 
     const manifestRes = await page.request.get("/manifest.json");
     expect(manifestRes.status()).toBe(200);
-    const manifestJson = (await manifestRes.json()) as { icons?: { sizes: string }[] };
+    const manifestJson = (await manifestRes.json()) as {
+      start_url?: string;
+      scope?: string;
+      icons?: { sizes: string }[];
+    };
+    expect(manifestJson.start_url).toBe("/");
+    expect(manifestJson.scope).toBe("/");
     expect(manifestJson.icons?.some((i) => i.sizes === "192x192")).toBe(true);
     expect(manifestJson.icons?.some((i) => i.sizes === "512x512")).toBe(true);
 
@@ -1958,6 +1985,251 @@ test.describe("Bell sound, notification permission UX, and multi-viewport card a
           await assertCleanPage(page, diag);
         }
 
+        await ctx.close();
+      }
+    }
+  });
+});
+
+test.describe("Mobile bugfixes: resume timer sync, push health diagnostics, and portalized Remind bottom sheet", () => {
+  test("BUG 1: countdowns recompute immediately and contests revalidate on hidden -> visible + pageshow clock jump", async ({
+    browser,
+  }) => {
+    const ctx = await browser.newContext({
+      viewport: { width: 390, height: 844 },
+      timezoneId: "Asia/Kolkata",
+    });
+    const page = await ctx.newPage();
+    await page.clock.install({ time: BASE_NOW });
+    await page.addInitScript(() => {
+      window.localStorage.setItem("cb-theme", "dark");
+      window.localStorage.setItem("cb-palette", "copper");
+      window.localStorage.setItem("cb-tz-2", "Asia/Kolkata");
+    });
+
+    const startMs = BASE_NOW + 45 * 60 * 1000;
+    let simulatedServerNow = BASE_NOW;
+    let contestApiRequests = 0;
+
+    await page.route("**/api/contests**", async (route) => {
+      contestApiRequests += 1;
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          contests: [
+            {
+              id: "Codeforces:2999",
+              platform: "Codeforces",
+              name: "Codeforces Resume Sync Round",
+              url: "https://codeforces.com/contest/2999",
+              startMs,
+              endMs: startMs + 7200_000,
+              startTime: new Date(startMs).toISOString(),
+              endTime: new Date(startMs + 7200_000).toISOString(),
+              durationSec: 7200,
+              status: "upcoming",
+              kind: "rated",
+              confidence: "confirmed",
+              source: "official",
+            },
+          ],
+          serverTime: simulatedServerNow,
+          cachedAt: new Date(simulatedServerNow).toISOString(),
+          status: { primary: "ok", supplemental: "ok" },
+        }),
+      });
+    });
+
+    const diag = attachDiagnostics(page);
+    await page.goto("/", { waitUntil: "networkidle" });
+
+    const heroTimer = page
+      .locator("section[aria-label^='Featured contest:'] [role='timer']")
+      .first();
+    await expect(heroTimer).toHaveText(/^44:5\d$|^45:00$/);
+
+    const requestsBeforeHide = contestApiRequests;
+
+    // Simulate mobile browser backgrounding the tab/app and suspending timers for 35 minutes
+    await page.evaluate(() => {
+      Object.defineProperty(document, "hidden", { value: true, configurable: true });
+      Object.defineProperty(document, "visibilityState", { value: "hidden", configurable: true });
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+
+    simulatedServerNow += 35 * 60 * 1000;
+    await page.clock.fastForward(35 * 60 * 1000);
+
+    // Return to foreground: visibilitychange + pageshow + focus
+    await page.evaluate(() => {
+      Object.defineProperty(document, "hidden", { value: false, configurable: true });
+      Object.defineProperty(document, "visibilityState", { value: "visible", configurable: true });
+      document.dispatchEvent(new Event("visibilitychange"));
+      window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }));
+      window.dispatchEvent(new Event("focus"));
+    });
+
+    await page.clock.runFor(400);
+    await expect(heroTimer).toHaveText(/^09:5\d$|^10:00$/);
+    expect(contestApiRequests, "Resume triggers contest revalidation").toBeGreaterThan(
+      requestsBeforeHide
+    );
+
+    await assertCleanPage(page, diag);
+    await ctx.close();
+  });
+
+  test("BUG 2: Notification health panel renders diagnostics on /settings without exposing secrets", async ({
+    browser,
+  }) => {
+    const ctx = await browser.newContext({
+      viewport: { width: 390, height: 844 },
+      timezoneId: "Asia/Kolkata",
+    });
+    const page = await ctx.newPage();
+    await page.clock.install({ time: BASE_NOW });
+    await mockApi(page, () => ({
+      contests: buildDefaultFixtures(),
+      serverTime: BASE_NOW,
+      cachedAt: new Date(BASE_NOW).toISOString(),
+      status: { primary: "ok", supplemental: "ok" },
+    }));
+    const diag = attachDiagnostics(page);
+
+    await page.goto("/settings", { waitUntil: "networkidle" });
+    const panel = page.getByTestId("notification-health-panel");
+    await expect(panel).toBeVisible();
+    await expect(panel).toContainText("Notification health");
+    await expect(panel).toContainText("Permission");
+    await expect(panel).toContainText("Service worker");
+    await expect(panel).toContainText("This device subscription");
+    await expect(panel).toContainText("Server push config");
+    await expect(panel.getByRole("button", { name: /Send test push now/i })).toHaveCount(0);
+    await panel.getByRole("button", { name: /Refresh notification health/i }).click();
+    await expect(panel).toContainText("Notification health");
+
+    await assertCleanPage(page, diag);
+    await ctx.close();
+  });
+
+  test("BUG 3: mobile Remind sheet renders in a top-layer body portal unobstructed at 390x844 and 360x740", async ({
+    browser,
+  }) => {
+    const viewports = [
+      { width: 390, height: 844 },
+      { width: 360, height: 740 },
+    ] as const;
+
+    for (const theme of ["dark", "light"] as const) {
+      for (const vp of viewports) {
+        const ctx = await browser.newContext({
+          viewport: { width: vp.width, height: vp.height },
+          timezoneId: "Asia/Kolkata",
+        });
+        const page = await ctx.newPage();
+        await page.clock.install({ time: BASE_NOW });
+        await page.addInitScript(
+          ({ t }) => {
+            window.localStorage.setItem("cb-theme", t);
+            window.localStorage.setItem("cb-palette", "copper");
+            window.localStorage.setItem("cb-tz-2", "Asia/Kolkata");
+          },
+          { t: theme }
+        );
+        await mockApi(page, () => ({
+          contests: buildDefaultFixtures(),
+          serverTime: BASE_NOW,
+          cachedAt: new Date(BASE_NOW).toISOString(),
+          status: { primary: "ok", supplemental: "ok" },
+        }));
+        const diag = attachDiagnostics(page);
+
+        const assertSheetUnobstructed = async (label: string) => {
+          const sheet = page.getByTestId("reminder-signin-sheet");
+          await expect(sheet, `${label} sheet visible`).toBeVisible();
+          const btn = sheet.getByRole("button", { name: /Sign in with Google/i });
+          await expect(btn, `${label} Google button visible`).toBeVisible();
+
+          const probe = await page.evaluate(() => {
+            const dialog = document.querySelector<HTMLElement>("[data-testid='reminder-signin-sheet']");
+            if (!dialog) return { ok: false, reason: "missing dialog" };
+            const signInBtn = Array.from(dialog.querySelectorAll<HTMLElement>("button")).find((b) =>
+              /Sign in with Google/i.test(b.textContent ?? "")
+            );
+            if (!signInBtn) return { ok: false, reason: "missing button" };
+
+            const dRect = dialog.getBoundingClientRect();
+            const bRect = signInBtn.getBoundingClientRect();
+            const cx = bRect.left + bRect.width / 2;
+            const cy = bRect.top + bRect.height / 2;
+            const hit = document.elementFromPoint(cx, cy);
+            const inHero = Boolean(dialog.closest(".hero-card"));
+            const portalWrap = dialog.parentElement;
+            const wrapStyle = portalWrap ? getComputedStyle(portalWrap) : null;
+            const zIndex = wrapStyle ? Number(wrapStyle.zIndex || 0) : 0;
+            const isFixed = wrapStyle?.position === "fixed";
+
+            return {
+              ok:
+                !inHero &&
+                Boolean(portalWrap) &&
+                portalWrap?.parentElement === document.body &&
+                isFixed &&
+                zIndex >= 900 &&
+                dRect.top >= 0 &&
+                dRect.bottom <= window.innerHeight + 1 &&
+                dRect.left >= 0 &&
+                dRect.right <= window.innerWidth + 1 &&
+                bRect.top >= 0 &&
+                bRect.bottom <= window.innerHeight + 1 &&
+                Boolean(hit && (hit === signInBtn || signInBtn.contains(hit))),
+              inHero,
+              parentIsBody: portalWrap?.parentElement === document.body,
+              isFixed,
+              zIndex,
+              dRect: { top: dRect.top, bottom: dRect.bottom, left: dRect.left, right: dRect.right },
+              hitTag: hit?.tagName ?? null,
+              hitText: hit?.textContent?.trim().slice(0, 40) ?? null,
+            };
+          });
+
+          expect(probe.ok, `${label} (${vp.width}x${vp.height} ${theme}) probe: ${JSON.stringify(probe)}`).toBe(
+            true
+          );
+
+          await page.keyboard.press("Escape");
+          await expect(sheet).toHaveCount(0);
+        };
+
+        await page.goto("/", { waitUntil: "networkidle" });
+
+        // 1. Tap Remind me from Hero card
+        const hero = page.locator("section[aria-label^='Featured contest:']");
+        await hero.getByRole("button", { name: /Remind me for/i }).click();
+        await assertSheetUnobstructed("hero-remind");
+
+        // 2. Tap Remind me from a mobile contest card
+        const mobileRemind = page
+          .locator(".contest-card-mobile button[aria-label^='Remind me']:not([disabled])")
+          .first();
+        await mobileRemind.scrollIntoViewIfNeeded();
+        await mobileRemind.click();
+        await assertSheetUnobstructed("mobile-card-remind");
+
+        // 3. Navigate to /contests and tap Remind me from list view
+        await page.goto("/contests", { waitUntil: "networkidle" });
+        const listRemind = page
+          .locator(
+            ".contest-card-mobile button[aria-label^='Remind me']:not([disabled]), .contest-row button[aria-label^='Remind me']:not([disabled])"
+          )
+          .locator("visible=true")
+          .first();
+        await listRemind.scrollIntoViewIfNeeded();
+        await listRemind.click();
+        await assertSheetUnobstructed("all-contests-remind");
+
+        await assertCleanPage(page, diag);
         await ctx.close();
       }
     }

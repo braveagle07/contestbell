@@ -78,8 +78,10 @@ export function shouldShowBackgroundAlertsPrompt(input: {
   return Boolean(input.isOnRemindersPage || input.hasReminder);
 }
 
-/** Allow a 15-minute window past the scheduled trigger time so reloads slightly after trigger still catch it without firing hours-old slots. */
+/** Allow a 15-minute window past the scheduled trigger time for live ticks. */
 export const REMINDER_FIRE_WINDOW_MS = 15 * 60 * 1000;
+/** Catch-up window on resume (visibilitychange/pageshow/focus/online): fire reminders missed up to 60 min ago. */
+export const REMINDER_CATCHUP_WINDOW_MS = 60 * 60 * 1000;
 
 export interface InAppNotificationItem {
   id: string;
@@ -92,6 +94,7 @@ export interface InAppNotificationItem {
   body: string;
   firedAtMs: number;
   read: boolean;
+  missedWhileAway?: boolean;
 }
 
 export interface DueReminderEvaluationInput {
@@ -102,6 +105,8 @@ export interface DueReminderEvaluationInput {
   getOffsets: (contestId: string) => ReminderLeadOffset[];
   timezone: string;
   alreadyFiredKeys: Set<string>;
+  catchUp?: boolean;
+  catchUpWindowMs?: number;
 }
 
 export interface DueReminderTrigger {
@@ -112,6 +117,7 @@ export interface DueReminderTrigger {
   body: string;
   slug: string;
   fireAtMs: number;
+  isMissedCatchUp?: boolean;
 }
 
 export function reminderFiredKey(contestId: string, offset: ReminderLeadOffset): string {
@@ -169,9 +175,14 @@ export function evaluateDueReminders(
     getOffsets,
     timezone,
     alreadyFiredKeys,
+    catchUp = false,
+    catchUpWindowMs = REMINDER_CATCHUP_WINDOW_MS,
   } = input;
 
   const triggers: DueReminderTrigger[] = [];
+  const maxWindowMs = catchUp
+    ? Math.max(REMINDER_FIRE_WINDOW_MS, catchUpWindowMs)
+    : REMINDER_FIRE_WINDOW_MS;
 
   for (const contest of contests) {
     if (!canNotifyContest(contest)) continue;
@@ -186,19 +197,21 @@ export function evaluateDueReminders(
 
       const fireAtMs = contest.startMs - REMINDER_OFFSET_MS[offsetKey];
       const elapsedSinceFire = nowMs - fireAtMs;
-      if (elapsedSinceFire < 0 || elapsedSinceFire > REMINDER_FIRE_WINDOW_MS) {
+      if (elapsedSinceFire < 0 || elapsedSinceFire > maxWindowMs) {
         continue;
       }
 
-      const { title, body } = formatNotificationCopy(contest, offsetKey, timezone, nowMs);
+      const isMissedCatchUp = catchUp && elapsedSinceFire > REMINDER_FIRE_WINDOW_MS;
+      const base = formatNotificationCopy(contest, offsetKey, timezone, nowMs);
       triggers.push({
         key,
         contest,
         offsetKey,
-        title,
-        body,
+        title: base.title,
+        body: isMissedCatchUp ? `Missed while you were away · ${base.body}` : base.body,
         slug: contestToSlug(contest),
         fireAtMs,
+        isMissedCatchUp,
       });
     }
   }
